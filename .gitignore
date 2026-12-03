@@ -1,0 +1,17 @@
+# Datos y exportaciones: nunca al repositorio
+*.pdf
+*.csv
+*_datos.xlsx
+datos/
+exportaciones/
+
+# Configuración local de clasp (contiene el ID del script)
+.clasp.json
+.clasprc.json
+
+# Sistema / editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+node_modules/
