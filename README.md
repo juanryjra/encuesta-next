@@ -73,7 +73,7 @@ En este modo el formulario y los datos nunca salen de Google.
 El repositorio solo contiene **código**. No contiene datos de colegios, nombres ni claves.
 
 1. Suba esta carpeta a un repositorio de GitHub.
-2. En `docs/index.html`, busque `apiUrl: ""` y pegue la URL de su aplicación web.
+2. `docs/index.html` ya está configurado con la URL de la aplicación web. Si crea una implementación nueva, actualice el valor de `apiUrl` en ese archivo.
 3. En Apps Script, cree una implementación con **Quién tiene acceso: Cualquier persona**. Así la página de GitHub puede conectarse, y los datos siguen protegidos por la **clave de acceso**.
 4. En GitHub, vaya a **Settings › Pages › Deploy from a branch** y elija `main` y la carpeta `/docs`.
 
