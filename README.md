@@ -40,7 +40,7 @@ anexo1-compartir-next/
 
 1. Suba `excel/ANEXO_1_Seguimiento_Coordinacion_Academica.xlsx` a una carpeta **privada** de Drive.
 2. Ábralo con **Hojas de cálculo de Google** y luego elija **Archivo › Guardar como Hojas de cálculo de Google**. Apps Script trabaja con la versión de Google, no con el .xlsx.
-3. En la hoja **Colegios**, escriba o pegue la lista de colegios en la columna B, desde la fila 2. Si pone «No» en la columna D, el colegio se oculta sin perder su historial.
+3. La plantilla incluye 18 colegios precargados en la hoja **Colegios**. Revise o edite la lista en la columna B, desde la fila 2. Si pone «No» en la columna D, el colegio se oculta sin perder su historial.
 4. No cambie el nombre de las hojas `Colegios`, `Progreso`, `Historial` ni `Reportes`, ni el de sus encabezados.
 
 > El archivo no tiene macros. Toda la lógica del servidor vive en Apps Script, fuera del archivo.
