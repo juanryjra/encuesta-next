@@ -221,9 +221,15 @@ footer.note{font-size:11.5px;color:var(--soft);text-align:center;margin-top:18px
 .admin-table textarea{width:190px;min-height:68px;font:inherit;font-size:12px}
 .admin-pdfs{display:grid;gap:6px;min-width:150px}
 .admin-pdfs button,.admin-table button{min-height:32px;padding:4px 9px;font-size:11px}
+.admin-table button.admin-reset{border-color:rgba(180,35,24,.25);color:var(--err);background:#fff}
+.admin-table button.admin-reset:hover{border-color:var(--err);background:var(--err-bg)}
 .admin-progress{min-width:110px}
 .admin-progress progress{width:100%;accent-color:var(--purple)}
 .admin-help{font-size:12px;color:var(--muted)}
+.reset-modal .box{max-width:520px}
+.reset-warning{padding:12px 14px;border:1px solid #FDA29B;border-radius:12px;background:var(--err-bg);color:#7A271A;font-size:13px}
+.reset-modal label{display:block;margin-top:14px;color:var(--navy);font-size:12px;font-weight:700}
+.reset-modal input{width:100%;margin-top:6px}
 
 /* ===== Tableta ===== */
 @media (max-width:1024px){
@@ -482,6 +488,17 @@ footer.note{font-size:11.5px;color:var(--soft);text-align:center;margin-top:18px
     <div id="adminContent"><span class="hint">Cargando…</span></div>
   </div>
 </div>
+<div class="modal reset-modal" id="resetSchoolModal" role="dialog" aria-modal="true" aria-labelledby="resetSchoolTitle">
+  <div class="box">
+    <h4 id="resetSchoolTitle">Reiniciar progreso del colegio</h4>
+    <p>Vas a reiniciar <strong id="resetSchoolName"></strong>.</p>
+    <div class="reset-warning">Se borrarán el avance actual, su historial de cambios, los resúmenes de sesiones y la nota de seguimiento. Los PDF archivados se conservarán. Esta acción no se puede deshacer.</div>
+    <label for="resetSchoolConfirm">Escribe el nombre exacto del colegio para confirmar</label>
+    <input type="text" id="resetSchoolConfirm" autocomplete="off" spellcheck="false">
+    <div class="err" id="resetSchoolErr" role="status"></div>
+    <div class="row"><button type="button" id="resetSchoolCancel">Cancelar</button><button type="button" class="primary" id="resetSchoolSubmit" disabled>Reiniciar progreso</button></div>
+  </div>
+</div>
 <!-- PDF listo -->
 <div class="modal" id="pdfModal" role="dialog" aria-modal="true">
   <div class="box">
@@ -609,6 +626,7 @@ const API = (() => {
       setKey(k); return call(action, data, attempt + 1);
     }
     if (res && res.error === "LOCKED") throw new Error("Demasiados intentos fallidos. Espere unos minutos.");
+    if (res && res.code === "RESET_REQUIRED") throw new Error("RESET_REQUIRED");
     if (!res || res.error) throw new Error(res && res.error ? res.error : "Respuesta inválida del servidor");
     return res.data;
   }
@@ -655,7 +673,7 @@ const API = (() => {
    ESTADO
    ===================================================================== */
 const blank = () => ({
-  colegio:"", coach:"", directivo:"", ruta:"", fecha:"", duracion:"",
+  colegio:"", coach:"", directivo:"", ruta:"", fecha:"", duracion:"", resetAt:"",
   areas: CONFIG.areas.map(() => ({ sel:false, grados:[], docentes:"" })),
   participantes: [],
   sesiones: [false, false, false],
@@ -740,13 +758,20 @@ async function changeColegio(name){
   if (name === S.colegio) return;
   S.colegio = name;
   // el progreso pertenece al colegio: se reinicia la parte 2 y se carga su historial
-  Object.assign(S, { cont:[], owner:{}, tareas:{}, hist:{}, lockedAtLoad:[], sesiones:[false,false,false], sugerencia:false });
+  Object.assign(S, { cont:[], owner:{}, tareas:{}, hist:{}, lockedAtLoad:[], sesiones:[false,false,false], sugerencia:false, resetAt:"" });
   save(); await loadProgreso(true);
 }
 async function loadProgreso(adoptRuta){
-  if (!S.colegio){ S.hist = {}; renderAll(); return; }
+  if (!S.colegio){ S.hist = {}; S.resetAt = ""; renderAll(); return; }
   try{
     const p = await API.call("progreso", { colegio:S.colegio });
+    const resetAt = String(p.resetAt || "");
+    if (resetAt && String(S.resetAt || "") !== resetAt){
+      const colegio = S.colegio;
+      Object.assign(S, blank(), { colegio, resetAt });
+      toast("El progreso de este colegio fue reiniciado por el administrador.");
+    }
+    S.resetAt = resetAt;
     S.hist = p.tareas || {};
     S.lockedAtLoad = Object.keys(S.hist).filter(id => S.hist[id].estado === "Completo");
     if (adoptRuta && p.ruta && !S.ruta){ S.ruta = p.ruta; $("#ruta").value = p.ruta; }
@@ -1046,7 +1071,7 @@ function progressPayload(){
   });
   const sesiones = []; for (let i = 0; i < 3 + S.cont.length; i++) if (sessionActive(i)) sesiones.push(sessionName(i));
   return {
-    colegio:S.colegio, ruta:S.ruta, fecha:S.fecha, duracion:S.duracion ? durLabel(+S.duracion) : "",
+    colegio:S.colegio, ruta:S.ruta, resetAt:S.resetAt || "", fecha:S.fecha, duracion:S.duracion ? durLabel(+S.duracion) : "",
     sesiones, areas: CONFIG.areas.filter((_, i) => S.areas[i].sel),
     participantes: totalParticipantes(), sugerencia: !!S.sugerencia, tareas
   };
@@ -1055,9 +1080,17 @@ async function saveProgress(){
   if (!S.colegio || !S.ruta) return false;
   const p = progressPayload();
   if (!p.tareas.length && !p.sesiones.length) return false;
-  const res = await API.call("guardar", p);
-  S.hist = res.tareas || S.hist;
-  save(); return true;
+  try{
+    const res = await API.call("guardar", p);
+    S.hist = res.tareas || S.hist;
+    S.resetAt = res.resetAt || S.resetAt;
+    save(); return true;
+  }catch(e){
+    if (e.message !== "RESET_REQUIRED") throw e;
+    await loadProgreso(false);
+    toast("El progreso fue reiniciado por el administrador. Se recargó el estado actual.", 5500);
+    return false;
+  }
 }
 
 function getAdminKey(){ try{ return sessionStorage.getItem(SESSION_ADMIN_KEY) || ""; }catch(e){ return ""; } }
@@ -1095,11 +1128,50 @@ function renderAdminDashboard(data){
       <td class="admin-progress">${s.total ? `${s.completas}/${s.total} completas<br><progress max="100" value="${pct}"></progress> ${pct}%` : "Sin avance registrado"}<br><span class="hint">Último cambio: ${esc(fmtDate(s.ultimoCambio)) || "—"}</span></td>
       <td><textarea aria-label="Seguimiento de ${esc(s.colegio)}" placeholder="Nota de seguimiento">${esc(s.seguimiento)}</textarea><br><span class="hint">Actualizado: ${esc(fmtDate(s.seguimientoActualizado)) || "—"}</span><br><button type="button" data-save-followup="${esc(s.colegio)}">Guardar nota</button></td>
       <td><div class="admin-pdfs">${pdfHTML}</div></td>
+      <td><button type="button" class="admin-reset" data-reset-school="${esc(s.colegio)}">Reiniciar progreso</button></td>
     </tr>`;
   }).join("");
   $("#adminContent").innerHTML = rows ? `<div class="admin-table-wrap"><table class="admin-table">
-    <thead><tr><th>Colegio</th><th>Avance</th><th>Seguimiento del administrador</th><th>PDF archivados</th></tr></thead>
+    <thead><tr><th>Colegio</th><th>Avance</th><th>Seguimiento del administrador</th><th>PDF archivados</th><th>Reinicio</th></tr></thead>
     <tbody>${rows}</tbody></table></div>` : '<p class="hint">No hay colegios activos en la hoja "Colegios".</p>';
+}
+let pendingResetSchool = "";
+function showResetSchool(school){
+  pendingResetSchool = school;
+  $("#resetSchoolName").textContent = school;
+  $("#resetSchoolConfirm").value = "";
+  $("#resetSchoolErr").textContent = "";
+  $("#resetSchoolSubmit").disabled = true;
+  $("#resetSchoolSubmit").textContent = "Reiniciar progreso";
+  $("#resetSchoolModal").classList.add("show");
+  setTimeout(() => $("#resetSchoolConfirm").focus(), 50);
+}
+function closeResetSchool(){
+  $("#resetSchoolModal").classList.remove("show");
+  $("#resetSchoolConfirm").value = "";
+  $("#resetSchoolErr").textContent = "";
+  pendingResetSchool = "";
+}
+async function submitResetSchool(){
+  const school = pendingResetSchool;
+  const confirmation = $("#resetSchoolConfirm").value.trim();
+  const button = $("#resetSchoolSubmit");
+  if (!school || confirmation !== school) return;
+  button.disabled = true; button.textContent = "Reiniciando…";
+  $("#resetSchoolErr").textContent = "";
+  try{
+    const result = await API.callAdmin("reiniciarProgresoColegio", { colegio:school, confirmacion:confirmation }, getAdminKey());
+    closeResetSchool();
+    await refreshAdminDashboard();
+    toast(`Reinicio de ${school}: ${result.progreso} avances, ${result.historial} cambios y ${result.reportes} resúmenes borrados. Se conservaron los PDF.`, 6500);
+  }catch(e){
+    $("#resetSchoolErr").textContent = e.message;
+  }finally{
+    if ($("#resetSchoolModal").classList.contains("show")){
+      button.textContent = "Reiniciar progreso";
+      button.disabled = $("#resetSchoolConfirm").value.trim() !== pendingResetSchool;
+    }
+  }
 }
 async function refreshAdminDashboard(){
   const key = getAdminKey();
@@ -1158,7 +1230,17 @@ $("#adminKeyInput").addEventListener("keydown", e => { if (e.key === "Enter") lo
 $("#adminKeyCancel").addEventListener("click", () => $("#adminKeyModal").classList.remove("show"));
 $("#adminClose").addEventListener("click", () => { setAdminKey(""); $("#adminModal").classList.remove("show"); });
 $("#adminRefresh").addEventListener("click", refreshAdminDashboard);
+$("#resetSchoolConfirm").addEventListener("input", () => {
+  $("#resetSchoolSubmit").disabled = $("#resetSchoolConfirm").value.trim() !== pendingResetSchool;
+});
+$("#resetSchoolCancel").addEventListener("click", closeResetSchool);
+$("#resetSchoolSubmit").addEventListener("click", submitResetSchool);
+$("#resetSchoolConfirm").addEventListener("keydown", e => {
+  if (e.key === "Enter" && !$("#resetSchoolSubmit").disabled) submitResetSchool();
+});
 $("#adminContent").addEventListener("click", async e => {
+  const reset = e.target.closest("[data-reset-school]");
+  if (reset){ showResetSchool(reset.dataset.resetSchool); return; }
   const download = e.target.closest("[data-download-pdf]");
   if (download){ await downloadAdminPdf(download.dataset.downloadPdf); return; }
   const saveButton = e.target.closest("[data-save-followup]");
