@@ -10,7 +10,7 @@ anexo1-compartir-next/
 ├── SEGURIDAD.md             ← cómo se protegen los datos
 ├── .gitignore
 ├── docs/
-│   └── index.html           ← formulario para GitHub Pages (opcional)
+│   └── index.html           ← página de entrada de GitHub Pages (opcional)
 ├── apps-script/
 │   ├── Code.gs              ← servidor (Google Apps Script)
 │   ├── Index.html           ← el mismo formulario, para servirlo desde Apps Script
@@ -71,7 +71,7 @@ La hoja **Claves** sirve para el ingreso inicial y no guarda las contraseñas un
 
 La acción elimina el avance actual, su historial de cambios, los resúmenes de sesiones y la nota de seguimiento de ese colegio. **Los PDF archivados se conservan.** El reinicio es irreversible; confirma el colegio antes de continuar. No borra al instante los borradores locales de dispositivos desconectados. Cuando una pestaña antigua de Coach consulta o intenta guardar después del reinicio, el servidor rechaza el progreso obsoleto y actualiza el estado antes de permitir nuevos guardados. Para esta función no hace falta volver a ejecutar `configurar()` ni cambiar las claves.
 
-Para actualizar una instalación existente, copia `apps-script/Code.gs` en `Código.gs` y `apps-script/Index.html` en el archivo HTML `Index`. No es necesario ejecutar `configurar()`, cambiar las claves ni modificar el manifiesto para publicar la función de reinicio. Luego, en **Implementar › Administrar implementaciones**, edita la implementación y publica una **nueva versión**. Si GitHub Pages redirige al Web App, `docs/index.html` no necesita cambios para esta actualización; solo cámbialo cuando cambie la URL de despliegue. En una instalación nueva, sigue todos los pasos de instalación anteriores.
+Para actualizar una instalación existente, copia `apps-script/Code.gs` en `Código.gs` y `apps-script/Index.html` en el archivo HTML `Index`. No es necesario ejecutar `configurar()`, cambiar las claves ni modificar el manifiesto para publicar la función de reinicio. Luego, en **Implementar › Administrar implementaciones**, edita la implementación y publica una **nueva versión**. Si cambia la URL de despliegue, actualiza el enlace de entrada en `docs/index.html`. En una instalación nueva, sigue todos los pasos de instalación anteriores.
 
 ## Paso 3 · Publicar el formulario (recomendado: desde Apps Script)
 
@@ -84,10 +84,10 @@ En este modo el formulario y los datos nunca salen de Google.
 
 ## Paso 4 (opcional) · Usar un enlace de GitHub Pages
 
-El repositorio solo contiene **código**. No contiene datos de colegios, nombres ni claves. La URL de GitHub Pages redirige a la aplicación web de Apps Script: así la interfaz usa `google.script.run` desde el mismo origen y no depende de una llamada `fetch` entre dominios, que el navegador puede bloquear por CORS.
+El repositorio solo contiene **código**. No contiene datos de colegios, nombres ni claves. La dirección pública de GitHub Pages es [project.juteach.org/encuesta-next](https://project.juteach.org/encuesta-next/). Conserva ese dominio como página de entrada y su botón abre la aplicación de Apps Script en otra pestaña. La interfaz se ejecuta en Apps Script para usar `google.script.run`; alojarla en GitHub Pages y llamar al servidor directamente puede fallar porque el navegador bloquea la solicitud entre dominios por CORS.
 
 1. Suba esta carpeta a un repositorio de GitHub.
-2. `docs/index.html` ya redirige a la URL `/exec` de la aplicación web. Si crea una implementación nueva, actualice la dirección tanto en la redirección como en el enlace alternativo sin JavaScript.
+2. `docs/index.html` muestra una página de entrada con un botón hacia la URL `/exec` de la aplicación web. Si crea una implementación nueva, actualice el `href` de ese botón.
 3. En Apps Script, cree una implementación con **Quién tiene acceso: Cualquier persona**. Así la página de GitHub puede conectarse, y los datos siguen protegidos por la **clave de acceso**.
 4. En GitHub, vaya a **Settings › Pages › Deploy from a branch** y elija `main` y la carpeta `/docs`.
 
