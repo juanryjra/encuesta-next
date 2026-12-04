@@ -86,7 +86,7 @@ function doPost(e) {
 /** Único punto de entrada (google.script.run y doPost). */
 function api(action, key, data) {
   try {
-    const accionesAdmin = ['adminDashboard', 'guardarSeguimiento', 'descargarPdf'];
+    const accionesAdmin = ['adminDashboard', 'guardarSeguimiento', 'descargarPdf', 'reiniciarProgresoColegio'];
     const auth = accionesAdmin.indexOf(action) >= 0 ? verificarClaveAdministrador_(key) : verificarClave_(key);
     if (auth !== true) return { error: auth };
     switch (action) {
@@ -97,11 +97,15 @@ function api(action, key, data) {
       case 'adminDashboard': return { data: obtenerTableroAdministrador_() };
       case 'guardarSeguimiento': return { data: guardarSeguimiento_(data || {}) };
       case 'descargarPdf': return { data: descargarPdf_(data || {}) };
+      case 'reiniciarProgresoColegio': return { data: reiniciarProgresoColegio_(data || {}) };
       default: return { error: 'Acción no permitida' };
     }
   } catch (err) {
     console.error(err);
-    return { error: (err && err.publico) ? err.message : 'No fue posible procesar la solicitud' };
+    return {
+      error: (err && err.publico) ? err.message : 'No fue posible procesar la solicitud',
+      code: err && err.code ? err.code : ''
+    };
   }
 }
 
@@ -140,7 +144,7 @@ function claveCoincide_(key, real) {
   for (let i = 0; i < real.length; i++) diff |= real.charCodeAt(i) ^ (k.charCodeAt(i) || 0);
   return diff === 0;
 }
-function publico_(msg) { const e = new Error(msg); e.publico = true; return e; }
+function publico_(msg, code) { const e = new Error(msg); e.publico = true; if (code) e.code = code; return e; }
 
 /** Limpia texto: recorta, quita caracteres de control y evita inyección de fórmulas en la hoja. */
 function limpiar_(v, max) {
@@ -149,6 +153,17 @@ function limpiar_(v, max) {
   return s;
 }
 const clave_ = (colegio, id) => colegio.toLowerCase() + '|' + id;
+function resetPropertyKey_(colegio) {
+  const digest = Utilities.computeDigest(
+    Utilities.DigestAlgorithm.SHA_256,
+    String(colegio).toLowerCase(),
+    Utilities.Charset.UTF_8
+  );
+  return 'RESET_AT_' + Utilities.base64EncodeWebSafe(digest).replace(/=+$/g, '');
+}
+function resetAtColegio_(colegio) {
+  return PropertiesService.getScriptProperties().getProperty(resetPropertyKey_(colegio)) || '';
+}
 
 /* ======================= DATOS ======================= */
 function libro_() {
@@ -206,7 +221,7 @@ function obtenerProgreso_(data) {
     const t = r[8] instanceof Date ? r[8].getTime() : 0;
     if (t >= ultima) { ultima = t; ruta = String(r[2]); }
   });
-  return { ruta, tareas };
+  return { ruta, tareas, resetAt: resetAtColegio_(colegio) };
 }
 function guardar_(d) {
   const colegio = colegioValido_(d.colegio);
@@ -219,6 +234,10 @@ function guardar_(d) {
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
+    const resetAt = resetAtColegio_(colegio);
+    if (resetAt && String(d.resetAt || '') !== resetAt) {
+      throw publico_('El administrador reinició este colegio. Se actualizará el progreso antes de guardar.', 'RESET_REQUIRED');
+    }
     const { sh, filas } = leerProgreso_();
     const idx = {};
     filas.forEach((r, i) => { idx[String(r[0])] = i; });
@@ -343,14 +362,66 @@ function obtenerTableroAdministrador_() {
 function guardarSeguimiento_(d) {
   const colegio = colegioValido_(d.colegio);
   const nota = limpiar_(d.nota, 2000);
-  const sh = hoja_(HOJAS.SEGUIMIENTO, COL_SEGUIMIENTO);
-  const n = sh.getLastRow() - 1;
-  const filas = n > 0 ? sh.getRange(2, 1, n, COL_SEGUIMIENTO.length).getValues() : [];
-  const idx = filas.findIndex(r => String(r[0]).toLowerCase() === colegio.toLowerCase());
-  const fila = [colegio, nota, new Date()];
-  if (idx >= 0) sh.getRange(idx + 2, 1, 1, fila.length).setValues([fila]);
-  else sh.appendRow(fila);
-  return { guardado: true };
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sh = hoja_(HOJAS.SEGUIMIENTO, COL_SEGUIMIENTO);
+    const n = sh.getLastRow() - 1;
+    const filas = n > 0 ? sh.getRange(2, 1, n, COL_SEGUIMIENTO.length).getValues() : [];
+    const idx = filas.findIndex(r => String(r[0]).toLowerCase() === colegio.toLowerCase());
+    const fila = [colegio, nota, new Date()];
+    if (idx >= 0) sh.getRange(idx + 2, 1, 1, fila.length).setValues([fila]);
+    else sh.appendRow(fila);
+    return { guardado: true };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function reiniciarProgresoColegio_(d) {
+  const colegio = colegioValido_(d.colegio);
+  if (String(d.confirmacion || '').trim() !== colegio) {
+    throw publico_('El nombre del colegio no coincide. No se modificó ningún dato.');
+  }
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    PropertiesService.getScriptProperties().setProperty(
+      resetPropertyKey_(colegio),
+      new Date().toISOString() + ':' + Utilities.getUuid()
+    );
+    const progreso = borrarFilasColegio_(HOJAS.PROGRESO, COL_PROGRESO, 2, colegio);
+    const historial = borrarFilasColegio_(HOJAS.HISTORIAL, COL_HISTORIAL, 2, colegio);
+    const reportes = borrarFilasColegio_(HOJAS.REPORTES, COL_REPORTES, 2, colegio);
+    const seguimiento = borrarFilasColegio_(HOJAS.SEGUIMIENTO, COL_SEGUIMIENTO, 1, colegio);
+    return { colegio, progreso, historial, reportes, seguimiento, pdfsConservados: true };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function borrarFilasColegio_(nombreHoja, encabezados, columnaColegio, colegio) {
+  const sh = hoja_(nombreHoja, encabezados);
+  const ultimaFila = sh.getLastRow();
+  if (ultimaFila < 2) return 0;
+  const objetivo = String(colegio).trim().replace(/\s+/g, ' ').toLowerCase();
+  const valores = sh.getRange(2, columnaColegio, ultimaFila - 1, 1).getValues();
+  const filas = [];
+  for (let i = valores.length - 1; i >= 0; i--) {
+    if (String(valores[i][0] || '').trim().replace(/\s+/g, ' ').toLowerCase() === objetivo) filas.push(i + 2);
+  }
+  const eliminadas = filas.length;
+  for (let i = 0; i < filas.length;) {
+    const fin = filas[i];
+    let inicio = fin;
+    i++;
+    while (i < filas.length && filas[i] === inicio - 1) {
+      inicio = filas[i];
+      i++;
+    }
+    sh.deleteRows(inicio, fin - inicio + 1);
+  }
+  return eliminadas;
 }
 
 function descargarPdf_(d) {
