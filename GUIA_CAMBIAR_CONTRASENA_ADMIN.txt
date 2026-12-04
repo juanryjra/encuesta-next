@@ -1,0 +1,60 @@
+GUIA PASO A PASO: CAMBIAR LA CONTRASENA DEL ADMINISTRADOR
+Compartir NEXT - Anexo 1
+
+OBJETIVO
+Definir una clave propia para el acceso de Administrador. La clave se guarda
+en las propiedades privadas del proyecto de Apps Script; no queda almacenada
+en la hoja una vez aplicada.
+
+ANTES DE EMPEZAR
+- Debes tener acceso como propietario a la hoja de calculo y al proyecto
+  Apps Script que usa la aplicacion.
+- El script exige dos claves distintas, de entre 12 y 128 caracteres:
+  una para Coach y otra para Administrador.
+- Si quieres cambiar SOLO la clave de Administrador, tambien debes escribir
+  en B2 la clave de Coach que ya esta en uso. Si no la conoces y pones una
+  nueva, los coaches tendran que recibir la nueva clave.
+- Elige una clave unica, dificil de adivinar y que no uses en otros servicios.
+  No la escribas en chats ni la compartas con los coaches.
+
+PASOS
+1. Abre la hoja de calculo que utiliza Compartir NEXT.
+
+2. Busca la pestana llamada "Claves".
+   Si no existe, abre Extensiones > Apps Script, selecciona la funcion
+   configurar y pulsa Ejecutar. Autoriza los permisos solicitados y vuelve
+   a la hoja de calculo.
+
+3. En la hoja "Claves", escribe:
+   - Celda B2: la clave de Coach actual, si no quieres cambiarla.
+   - Celda B3: la nueva clave que quieres usar para Administrador.
+
+   Ambas deben tener entre 12 y 128 caracteres y ser diferentes.
+   El sistema quita espacios al inicio y al final.
+
+4. En la barra superior de la hoja, abre el menu "Anexo 1" y selecciona
+   "Guardar claves desde esta hoja".
+
+5. Espera el mensaje de confirmacion. El script copiara ambas claves a las
+   propiedades privadas del proyecto Apps Script y borrara B2 y B3.
+   Verifica que las dos celdas hayan quedado vacias.
+
+6. Prueba la clave nueva: abre la aplicacion, selecciona "Administrador" e
+   ingresa la clave guardada en B3. Si la aplicacion ya estaba abierta, cierra
+   la sesion administrativa o abre una pestana privada para probarla.
+
+IMPORTANTE SOBRE SEGURIDAD
+- Mientras las claves esten escritas en la hoja, las personas con acceso a
+  ella podrian verlas. El historial de versiones tambien podria conservar
+  valores anteriores. Haz este proceso solo en una hoja con acceso restringido.
+- No guardes las claves en este archivo, en el codigo fuente ni en un chat.
+- Cambiar la clave no requiere volver a publicar Apps Script: el menu actualiza
+  las propiedades privadas que consulta la aplicacion.
+
+SI ALGO NO FUNCIONA
+- Comprueba que B2 y B3 tengan contenido, sean distintas y respeten el limite
+  de 12 a 128 caracteres.
+- Si no aparece el menu "Anexo 1", recarga la hoja de calculo. Si sigue sin
+  aparecer, abre Apps Script y ejecuta configurar una vez.
+- Si las claves se guardaron pero la pestana sigue abierta con la sesion
+  anterior, cierra sesion y vuelve a entrar o prueba en una pestana privada.

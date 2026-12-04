@@ -241,24 +241,36 @@ footer.note{font-size:11.5px;color:var(--soft);text-align:center;margin-top:18px
   .area .grades{grid-column:1 / -1;order:3}
   .grid-head,.summary{grid-template-columns:200px 1fr}
 }
+@supports (min-height:100dvh){
+  body{min-height:100dvh}
+  .admin-modal .box{max-height:calc(100dvh - 32px)}
+}
+@media (pointer:coarse){
+  button{min-height:44px}
+  .chk{width:30px;height:30px}
+  .grade span{min-width:44px;height:44px}
+}
 /* ===== Celular ===== */
 @media (max-width:640px){
-  body{font-size:14px}
+  body{font-size:14px;min-height:100vh;min-height:100dvh}
   .page{margin:0;border-radius:0;box-shadow:none}
   .brand{flex-direction:column;align-items:flex-start;gap:12px;padding:18px 16px 14px}
   .brand img{height:52px}
   .brand .sep{display:none}
   .brand h1{font-size:15px}
-  .toolbar{padding:8px 12px;gap:8px}
-  .toolbar button{padding:0 14px}
+  .toolbar{padding:8px 12px;gap:8px;flex-wrap:wrap}
+  .toolbar .status{flex:1 0 100%;margin-right:0}
+  .toolbar button{flex:1 1 auto;padding:0 10px}
   .toolbar .txt-long{display:none}
   main{padding:2px 14px 24px}
+  input[type=text],input[type=date],select,textarea{font-size:16px;min-height:44px}
   .grid-head,.summary{grid-template-columns:1fr}
   .grid-head > .lbl{border-bottom:0;padding:12px 14px 2px;background:transparent;font-size:12px;color:var(--muted)}
   .grid-head > .val{padding:6px 12px 12px}
   .grid-head > .val:not(:last-child){border-bottom:1px solid var(--line-2)}
   .summary > div:nth-child(odd){border-bottom:0;padding-bottom:4px}
-  .grade span{min-width:44px;height:42px}
+  .grade span{min-width:44px;height:44px}
+  .area{grid-template-columns:30px minmax(0,1fr) minmax(92px,110px);gap:8px;padding:12px}
   .session-head{grid-template-columns:26px 1fr}
   .session-insumo{grid-column:2}
   .task{grid-template-columns:1fr 1fr;row-gap:10px}
@@ -382,6 +394,7 @@ footer.note{font-size:11.5px;color:var(--soft);text-align:center;margin-top:18px
     <div class="total">Total participantes <b id="totalPart">0</b></div>
 
     <h3>Registro de participantes</h3>
+    <p class="hint">El área o asignatura se sugiere automáticamente según las áreas y cantidades seleccionadas; puedes cambiarla para cada persona.</p>
     <div id="roster"></div>
 
     <!-- ================= 2. ACTIVIDADES ================= -->
@@ -800,23 +813,36 @@ const totalParticipantes = () => S.areas.reduce((s, a) => s + (a.sel && a.docent
 function renderRoster(){
   const n = Math.min(totalParticipantes(), CONFIG.maxDocentes);
   const box = $("#roster");
-  if (box._n === n && n) return;           // evita redibujar mientras se escribe
-  box._n = n; box.innerHTML = "";
+  const areasSugeridas = [];
+  S.areas.forEach((area, i) => {
+    const cantidad = area.sel ? Math.min(Number(area.docentes) || 0, CONFIG.maxDocentes) : 0;
+    for (let j = 0; j < cantidad && areasSugeridas.length < n; j++) areasSugeridas.push(CONFIG.areas[i]);
+  });
+  const rosterKey = JSON.stringify([n, areasSugeridas]);
+  if (box._key === rosterKey) return;      // evita redibujar mientras se escribe
+  box._key = rosterKey; box.innerHTML = "";
   if (!n){ box.append(el("div", { class:"empty" }, "Las filas se habilitan al seleccionar áreas y su N.° de docentes.")); return; }
-  while (S.participantes.length < n) S.participantes.push({ nombre:"", cargo:"", area:"" });
+  while (S.participantes.length < n) S.participantes.push({ nombre:"", cargo:"", area:"", areaAuto:false });
   const t = el("table", { class:"roster" });
-  t.innerHTML = "<thead><tr><th>N.°</th><th>Nombre del participante</th><th style='width:22%'>Cargo</th><th style='width:27%'>Área</th></tr></thead>";
+  t.innerHTML = "<thead><tr><th>N.°</th><th>Nombre del participante</th><th style='width:22%'>Cargo</th><th style='width:27%'>Área / asignatura</th></tr></thead>";
   const tb = el("tbody");
+  let autoAreaChanged = false;
   for (let i = 0; i < n; i++){
     const p = S.participantes[i];
+    const areaSugerida = areasSugeridas[i] || "";
+    if (p.areaAuto || (!p.area && areaSugerida)){
+      if (p.area !== areaSugerida || p.areaAuto !== !!areaSugerida) autoAreaChanged = true;
+      p.area = areaSugerida; p.areaAuto = !!areaSugerida;
+    }
     const tr = el("tr"); tr.append(el("td", {}, i + 1));
     const tdN = el("td"); const inN = el("input", { type:"text", autocomplete:"off", placeholder:"Nombre completo", "aria-label":`Nombre participante ${i + 1}` }); inN.value = p.nombre;
     inN.addEventListener("input", () => { p.nombre = inN.value; save(); }); tdN.append(inN);
-    const mk = (opts, key, ph) => { const td = el("td"); const s = el("select", { "aria-label":`${ph} participante ${i + 1}` }); s.append(new Option(ph, "")); opts.forEach(o => s.append(new Option(o, o))); s.value = p[key]; s.addEventListener("change", () => { p[key] = s.value; save(); }); td.append(s); return td; };
-    tr.append(tdN, mk(CONFIG.cargos, "cargo", "Cargo"), mk(CONFIG.areasRegistro, "area", "Área"));
+    const mk = (opts, key, ph) => { const td = el("td"); const s = el("select", { "aria-label":`${ph} participante ${i + 1}` }); s.append(new Option(ph, "")); opts.forEach(o => s.append(new Option(o, o))); s.value = p[key]; s.addEventListener("change", () => { p[key] = s.value; if (key === "area") p.areaAuto = false; save(); }); td.append(s); return td; };
+    tr.append(tdN, mk(CONFIG.cargos, "cargo", "Cargo"), mk(CONFIG.areasRegistro, "area", "Área / asignatura"));
     tb.append(tr);
   }
   t.append(tb); box.append(t);
+  if (autoAreaChanged) save();
   if (totalParticipantes() > CONFIG.maxDocentes) box.append(el("p", { class:"hint" }, `Se registran máximo ${CONFIG.maxDocentes} participantes.`));
 }
 
@@ -1186,7 +1212,7 @@ function reportHTML(){
   h += `<tr class="avoid"><td ${tdl} colspan="2" style="text-align:right">Total participantes</td><td ${td} style="text-align:center;font-weight:800">${totalParticipantes()}</td></tr></table>`;
   const n = Math.min(totalParticipantes(), CONFIG.maxDocentes);
   if (n){
-    h += `<div style="margin:10px 0 6px;font-weight:800;font-size:11.5px;color:${C.pur}">Registro de participantes</div><table style="width:100%;border-collapse:collapse"><tr class="avoid"><th ${th} style="width:30px">N.°</th><th ${th}>Nombre del participante</th><th ${th}>Cargo</th><th ${th}>Área</th></tr>`;
+    h += `<div style="margin:10px 0 6px;font-weight:800;font-size:11.5px;color:${C.pur}">Registro de participantes</div><table style="width:100%;border-collapse:collapse"><tr class="avoid"><th ${th} style="width:30px">N.°</th><th ${th}>Nombre del participante</th><th ${th}>Cargo</th><th ${th}>Área / asignatura</th></tr>`;
     for (let i = 0; i < n; i++){ const p = S.participantes[i] || {}; h += `<tr class="avoid"><td ${td} style="text-align:center">${i + 1}</td><td ${td}>${esc(p.nombre)}</td><td ${td}>${esc(p.cargo)}</td><td ${td}>${esc(p.area)}</td></tr>`; }
     h += "</table>";
   }

@@ -433,6 +433,11 @@ function prepararHojaClaves_() {
     sh.setRowHeight(5, 72);
   }
 }
+function crearHojaClavesMenu() {
+  soloPropietario_();
+  prepararHojaClaves_();
+  SpreadsheetApp.getUi().alert('La hoja "Claves" ya está disponible. Escribe las claves temporales en B2 y B3 y usa "Guardar claves desde esta hoja".');
+}
 function guardarClavesDesdeHoja() {
   soloPropietario_();
   const sh = libro_().getSheetByName(HOJAS.CLAVES);
@@ -470,6 +475,7 @@ function nuevaClave_() {
 function onOpen() {
   try {
     SpreadsheetApp.getUi().createMenu('Anexo 1')
+      .addItem('Crear/mostrar hoja Claves', 'crearHojaClavesMenu')
       .addItem('Ver clave de acceso', 'mostrarClave')
       .addItem('Definir clave personalizada', 'establecerClaveManual')
       .addItem('Generar nueva clave', 'rotarClaveMenu')
