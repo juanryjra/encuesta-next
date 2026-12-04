@@ -10,7 +10,9 @@ anexo1-compartir-next/
 ├── SEGURIDAD.md             ← cómo se protegen los datos
 ├── .gitignore
 ├── docs/
-│   └── index.html           ← página de entrada de GitHub Pages (opcional)
+│   └── index.html           ← formulario alojado en GitHub Pages (opcional)
+├── cloudflare/
+│   └── worker.js            ← proxy same-origin para Apps Script
 ├── apps-script/
 │   ├── Code.gs              ← servidor (Google Apps Script)
 │   ├── Index.html           ← el mismo formulario, para servirlo desde Apps Script
@@ -73,23 +75,27 @@ La acción elimina el avance actual, su historial de cambios, los resúmenes de 
 
 Para actualizar una instalación existente, copia `apps-script/Code.gs` en `Código.gs` y `apps-script/Index.html` en el archivo HTML `Index`. No es necesario ejecutar `configurar()`, cambiar las claves ni modificar el manifiesto para publicar la función de reinicio. Luego, en **Implementar › Administrar implementaciones**, edita la implementación y publica una **nueva versión**. Si cambia la URL de despliegue, actualiza el enlace de entrada en `docs/index.html`. En una instalación nueva, sigue todos los pasos de instalación anteriores.
 
-## Paso 3 · Publicar el formulario (recomendado: desde Apps Script)
+## Paso 3 · Publicar el servidor en Apps Script
 
 1. Abra **Implementar › Nueva implementación › Tipo: Aplicación web**.
 2. En **Ejecutar como**, elija **Yo**.
-3. En **Quién tiene acceso**, elija **Cualquier usuario de *su organización*** si usa Google Workspace. Es lo más seguro. Si no, elija **Cualquier usuario con una cuenta de Google**.
-4. Copie la URL `https://script.google.com/macros/s/…/exec` y compártala con los coaches junto con la clave, por canales separados.
+3. Para usar GitHub Pages con el Worker, en **Quién tiene acceso** elija **Cualquier persona**: el Worker no inicia sesión en Google. Si solo usará el formulario alojado directamente en Apps Script dentro de Workspace, puede restringirlo a su organización.
+4. Copie la URL de la implementación y configúrela como `APPS_SCRIPT_URL` en Cloudflare. No compartas esa dirección con los coaches: ellos entran por `https://actanext.juteach.org/` y usan solo la clave de acceso.
 
 En este modo el formulario y los datos nunca salen de Google.
 
 ## Paso 4 (opcional) · Usar un enlace de GitHub Pages
 
-El repositorio solo contiene **código**. No contiene datos de colegios, nombres ni claves. La dirección pública de GitHub Pages es [project.juteach.org/encuesta-next](https://project.juteach.org/encuesta-next/). Conserva ese dominio como página de entrada y su botón abre la aplicación de Apps Script en otra pestaña. La interfaz se ejecuta en Apps Script para usar `google.script.run`; alojarla en GitHub Pages y llamar al servidor directamente puede fallar porque el navegador bloquea la solicitud entre dominios por CORS.
+El repositorio solo contiene **código**. No contiene datos de colegios, nombres ni claves. GitHub Pages publica la interfaz en [actanext.juteach.org](https://actanext.juteach.org/). El HTML llama al endpoint local `/api`; al desplegar el Worker de este repositorio en Cloudflare, este reenvía las solicitudes a Apps Script. Con la ruta del Worker activa, la aplicación no redirige ni abre una pestaña hacia el dominio de Google, y el navegador evita CORS porque solo se comunica con su mismo origen. Las solicitudes (incluida la clave ingresada) transitan por la infraestructura de Cloudflare; el Worker no escribe su contenido en registros ni lo almacena.
 
-1. Suba esta carpeta a un repositorio de GitHub.
-2. `docs/index.html` muestra una página de entrada con un botón hacia la URL `/exec` de la aplicación web. Si crea una implementación nueva, actualice el `href` de ese botón.
-3. En Apps Script, cree una implementación con **Quién tiene acceso: Cualquier persona**. Así la página de GitHub puede conectarse, y los datos siguen protegidos por la **clave de acceso**.
-4. En GitHub, vaya a **Settings › Pages › Deploy from a branch** y elija `main` y la carpeta `/docs`.
+1. En GitHub, vaya a **Settings › Pages › Deploy from a branch** y elija `main` y la carpeta `/docs`. El dominio personalizado `actanext.juteach.org` debe estar asociado a Pages.
+2. En Cloudflare DNS, mantenga el registro CNAME `actanext` hacia `juanryjra.github.io` y active **Proxied** (nube naranja) para que la ruta del Worker pueda interceptar `/api`.
+3. En **Workers & Pages**, cree un Worker usando `cloudflare/worker.js`.
+4. En los ajustes del Worker, agregue la variable `APPS_SCRIPT_URL` con la URL `/exec` de la implementación de Apps Script. No la escriba en el HTML ni en una variable del navegador.
+5. Asocie al Worker la ruta `actanext.juteach.org/api*`. El Worker solo acepta solicitudes `POST` del origen `https://actanext.juteach.org` y las reenvía al dominio fijo de Apps Script.
+6. La implementación de Apps Script debe permitir el acceso **Cualquier persona** para que el Worker pueda conectarse sin una sesión de Google. Las operaciones siguen protegidas por las claves de Coach y Administrador; no publique esas claves en el código.
+
+Activa primero el Worker y prueba la ruta; después publica la versión de `docs/index.html` que usa `/api`. Si cambia la implementación de Apps Script, actualiza `APPS_SCRIPT_URL` en Cloudflare. Si al abrir el endpoint de Apps Script directamente aparece **“No se encontró el archivo HTML llamado Index”**, `doGet()` usa `apps-script/Index.html` como respaldo, pero la interfaz pública de Pages no depende de ese HTML.
 
 Si al abrir la URL `/exec` aparece **“No se encontró el archivo HTML llamado Index”**, actualiza `Código.gs` desde `apps-script/Code.gs` y publica una nueva versión. `doGet()` intentará servir la copia pública de `apps-script/Index.html` como respaldo. Para que la interfaz quede alojada también dentro del proyecto y no dependa de GitHub, crea allí un archivo con **＋ › HTML**, nómbralo exactamente `Index` (sin escribir `.html`) y pega el contenido de `apps-script/Index.html`.
 

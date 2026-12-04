@@ -24,6 +24,7 @@
   - Los textos se recortan.
   - Se neutralizan las fórmulas: un texto que empiece con `=`, `+`, `-` o `@` se guarda como texto.
 - **Bloqueo de concurrencia:** `LockService` evita que dos coaches sobrescriban datos al guardar al mismo tiempo.
+- **Proxy de Cloudflare para GitHub Pages:** solo atiende `POST` en `/api` desde `actanext.juteach.org`, valida que el destino sea el Web App de Apps Script y no guarda ni registra el contenido de las solicitudes. El contenido y las claves sí transitan por Cloudflare para llegar al servidor.
 - **Reinicio administrativo por colegio:** exige la clave administrativa y confirmación con el nombre exacto. Borra el progreso, el historial, los reportes y la nota de seguimiento de ese colegio; conserva los PDF archivados. No puede borrar instantáneamente el borrador local de un dispositivo desconectado. Cuando una pestaña antigua consulta o intenta guardar después del reinicio, el servidor rechaza sus datos obsoletos y actualiza el estado antes de permitir nuevos guardados.
 - **Funciones de administración protegidas:** `configurar`, `rotarClave` y `mostrarClave` solo las ejecuta el propietario. Desde el navegador no se pueden llamar.
 - **Minimización de datos:**
