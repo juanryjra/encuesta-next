@@ -83,7 +83,7 @@ El repositorio solo contiene **código**. No contiene datos de colegios, nombres
 3. En Apps Script, cree una implementación con **Quién tiene acceso: Cualquier persona**. Así la página de GitHub puede conectarse, y los datos siguen protegidos por la **clave de acceso**.
 4. En GitHub, vaya a **Settings › Pages › Deploy from a branch** y elija `main` y la carpeta `/docs`.
 
-Si al abrir la URL `/exec` aparece **“No se encontró el archivo HTML llamado Index”**, en el proyecto Apps Script crea un archivo con **＋ › HTML**, nómbralo exactamente `Index` (sin escribir `.html`) y pega el contenido de `apps-script/Index.html`. Guarda los cambios y publica una nueva versión de la aplicación web.
+Si al abrir la URL `/exec` aparece **“No se encontró el archivo HTML llamado Index”**, actualiza `Código.gs` desde `apps-script/Code.gs` y publica una nueva versión. `doGet()` intentará servir la copia pública de `apps-script/Index.html` como respaldo. Para que la interfaz quede alojada también dentro del proyecto y no dependa de GitHub, crea allí un archivo con **＋ › HTML**, nómbralo exactamente `Index` (sin escribir `.html`) y pega el contenido de `apps-script/Index.html`.
 
 ### Sincronizar GitHub ↔ Apps Script con clasp (opcional)
 

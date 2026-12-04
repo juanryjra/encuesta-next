@@ -54,7 +54,18 @@ const BLOQUEO_SEG = 15 * 60;     // 15 minutos
 
 /* ======================= WEB APP ======================= */
 function doGet() {
-  return HtmlService.createHtmlOutputFromFile('Index')
+  let output;
+  try {
+    output = HtmlService.createHtmlOutputFromFile('Index');
+  } catch (err) {
+    const url = 'https://raw.githubusercontent.com/juanryjra/encuesta-next/main/apps-script/Index.html';
+    const response = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
+    if (response.getResponseCode() !== 200) {
+      throw new Error('No se encontró el archivo HTML Index y no fue posible cargarlo del repositorio (HTTP ' + response.getResponseCode() + ').');
+    }
+    output = HtmlService.createHtmlOutput(response.getContentText());
+  }
+  return output
     .setTitle('Anexo 1 · Compartir NEXT')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1, viewport-fit=cover')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT); // no se puede incrustar en otros sitios
