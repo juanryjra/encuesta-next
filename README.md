@@ -74,14 +74,16 @@ Para publicar estos cambios, copia `apps-script/Code.gs` en `Código.gs`, `apps-
 
 En este modo el formulario y los datos nunca salen de Google.
 
-## Paso 4 (opcional) · Publicar el formulario en GitHub Pages
+## Paso 4 (opcional) · Usar un enlace de GitHub Pages
 
-El repositorio solo contiene **código**. No contiene datos de colegios, nombres ni claves.
+El repositorio solo contiene **código**. No contiene datos de colegios, nombres ni claves. La URL de GitHub Pages redirige a la aplicación web de Apps Script: así la interfaz usa `google.script.run` desde el mismo origen y no depende de una llamada `fetch` entre dominios, que el navegador puede bloquear por CORS.
 
 1. Suba esta carpeta a un repositorio de GitHub.
-2. `docs/index.html` ya está configurado con la URL de la aplicación web. Si crea una implementación nueva, actualice el valor de `apiUrl` en ese archivo.
+2. `docs/index.html` ya redirige a la URL `/exec` de la aplicación web. Si crea una implementación nueva, actualice la dirección tanto en la redirección como en el enlace alternativo sin JavaScript.
 3. En Apps Script, cree una implementación con **Quién tiene acceso: Cualquier persona**. Así la página de GitHub puede conectarse, y los datos siguen protegidos por la **clave de acceso**.
 4. En GitHub, vaya a **Settings › Pages › Deploy from a branch** y elija `main` y la carpeta `/docs`.
+
+Si al abrir la URL `/exec` aparece **“No se encontró el archivo HTML llamado Index”**, en el proyecto Apps Script crea un archivo con **＋ › HTML**, nómbralo exactamente `Index` (sin escribir `.html`) y pega el contenido de `apps-script/Index.html`. Guarda los cambios y publica una nueva versión de la aplicación web.
 
 ### Sincronizar GitHub ↔ Apps Script con clasp (opcional)
 
