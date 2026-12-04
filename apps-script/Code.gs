@@ -1,7 +1,7 @@
 /**
  * Anexo 1 · Compartir NEXT — Backend en Google Apps Script
  * ------------------------------------------------------------------
- * - Sirve el formulario (Index.html) como Web App.
+ * - Expone el API privado del formulario a través de una aplicación web.
  * - Lee la lista de colegios (hoja "Colegios").
  * - Guarda y consulta el progreso por colegio (hojas "Progreso", "Historial", "Reportes").
  * - Las llamadas generales exigen ACCESS_KEY; el tablero requiere una clave ADMIN_KEY independiente.
@@ -52,23 +52,12 @@ const ESTADOS = ['Completo', 'Incompleto', 'Pendiente'];
 const MAX_FALLOS = 10;           // intentos fallidos de clave antes de bloquear
 const BLOQUEO_SEG = 15 * 60;     // 15 minutos
 
-/* ======================= WEB APP ======================= */
+/* ======================= API WEB ======================= */
 function doGet() {
-  let output;
-  try {
-    output = HtmlService.createHtmlOutputFromFile('Index');
-  } catch (err) {
-    const url = 'https://raw.githubusercontent.com/juanryjra/encuesta-next/main/apps-script/Index.html';
-    const response = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
-    if (response.getResponseCode() !== 200) {
-      throw new Error('No se encontró el archivo HTML Index y no fue posible cargarlo del repositorio (HTTP ' + response.getResponseCode() + ').');
-    }
-    output = HtmlService.createHtmlOutput(response.getContentText());
-  }
-  return output
-    .setTitle('Anexo 1 · Compartir NEXT')
-    .addMetaTag('viewport', 'width=device-width, initial-scale=1, viewport-fit=cover')
-    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT); // no se puede incrustar en otros sitios
+  return ContentService.createTextOutput(JSON.stringify({
+    servicio: 'Compartir NEXT API',
+    estado: 'activo'
+  })).setMimeType(ContentService.MimeType.JSON);
 }
 
 /** Punto de entrada para la página publicada fuera de Apps Script (p. ej. GitHub Pages). */
@@ -83,7 +72,7 @@ function doPost(e) {
   return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
 }
 
-/** Único punto de entrada (google.script.run y doPost). */
+/** Valida la clave y enruta las acciones permitidas del API. */
 function api(action, key, data) {
   try {
     const accionesAdmin = ['adminDashboard', 'guardarSeguimiento', 'descargarPdf', 'reiniciarProgresoColegio'];

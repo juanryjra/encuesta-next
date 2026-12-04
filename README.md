@@ -10,12 +10,14 @@ anexo1-compartir-next/
 ├── SEGURIDAD.md             ← cómo se protegen los datos
 ├── .gitignore
 ├── docs/
-│   └── index.html           ← formulario alojado en GitHub Pages (opcional)
+│   ├── index.html           ← estructura del formulario en GitHub Pages
+│   ├── styles.css           ← estilos y adaptación móvil
+│   ├── app.js               ← interacción del formulario
+│   └── assets/              ← imágenes optimizadas para Pages
 ├── cloudflare/
 │   └── worker.js            ← proxy same-origin para Apps Script
 ├── apps-script/
-│   ├── Code.gs              ← servidor (Google Apps Script)
-│   ├── Index.html           ← el mismo formulario, para servirlo desde Apps Script
+│   ├── Code.gs              ← API y acceso a Google Sheets / Drive
 │   ├── appsscript.json      ← manifiesto (permisos y zona horaria)
 │   └── .clasp.json.example  ← para sincronizar con GitHub usando clasp (opcional)
 ├── excel/
@@ -51,7 +53,7 @@ anexo1-compartir-next/
 
 1. En la hoja de Google, abra **Extensiones › Apps Script**.
 2. Reemplace el contenido de `Código.gs` por el de **`apps-script/Code.gs`**.
-3. Cree un archivo HTML con **＋ › HTML** y llámelo exactamente **`Index`**. Pegue el contenido de **`apps-script/Index.html`**.
+3. Si el proyecto todavía contiene un archivo HTML llamado `Index`, elimínelo: la interfaz ahora vive en GitHub y Apps Script solo expone el API.
 4. Copie el manifiesto:
    - En **Configuración del proyecto ⚙**, active **"Mostrar el archivo de manifiesto appsscript.json"**.
    - Pegue el contenido de `apps-script/appsscript.json`.
@@ -73,20 +75,20 @@ La hoja **Claves** sirve para el ingreso inicial y no guarda las contraseñas un
 
 La acción elimina el avance actual, su historial de cambios, los resúmenes de sesiones y la nota de seguimiento de ese colegio. **Los PDF archivados se conservan.** El reinicio es irreversible; confirma el colegio antes de continuar. No borra al instante los borradores locales de dispositivos desconectados. Cuando una pestaña antigua de Coach consulta o intenta guardar después del reinicio, el servidor rechaza el progreso obsoleto y actualiza el estado antes de permitir nuevos guardados. Para esta función no hace falta volver a ejecutar `configurar()` ni cambiar las claves.
 
-Para actualizar una instalación existente, copia `apps-script/Code.gs` en `Código.gs` y `apps-script/Index.html` en el archivo HTML `Index`. No es necesario ejecutar `configurar()`, cambiar las claves ni modificar el manifiesto para publicar la función de reinicio. Luego, en **Implementar › Administrar implementaciones**, edita la implementación y publica una **nueva versión**. Si cambia la URL de despliegue, actualiza el enlace de entrada en `docs/index.html`. En una instalación nueva, sigue todos los pasos de instalación anteriores.
+Para actualizar el servidor de una instalación existente, copia `apps-script/Code.gs` en `Código.gs` y publica una **nueva versión** desde **Implementar › Administrar implementaciones**. No copies HTML en Apps Script ni vuelvas a ejecutar `configurar()` solo por cambios visuales. Los cambios de interfaz se hacen en `docs/index.html`, `docs/styles.css`, `docs/app.js` y `docs/assets/`; si cambia la implementación de Apps Script, actualiza `APPS_SCRIPT_URL` en Cloudflare.
 
-## Paso 3 · Publicar el servidor en Apps Script
+## Paso 3 · Publicar el API en Apps Script
 
 1. Abra **Implementar › Nueva implementación › Tipo: Aplicación web**.
 2. En **Ejecutar como**, elija **Yo**.
-3. Para usar GitHub Pages con el Worker, en **Quién tiene acceso** elija **Cualquier persona**: el Worker no inicia sesión en Google. Si solo usará el formulario alojado directamente en Apps Script dentro de Workspace, puede restringirlo a su organización.
+3. En **Quién tiene acceso**, elija **Cualquier persona**: el Worker no inicia sesión en Google.
 4. Copie la URL de la implementación y configúrela como `APPS_SCRIPT_URL` en Cloudflare. No compartas esa dirección con los coaches: ellos entran por `https://actanext.juteach.org/` y usan solo la clave de acceso.
 
-En este modo el formulario y los datos nunca salen de Google.
+Apps Script no sirve la interfaz: `GET /exec` devuelve un estado JSON y `POST /exec` procesa el API. Desde GitHub Pages, el Worker recibe las solicitudes del mismo origen y las reenvía al servidor.
 
-## Paso 4 (opcional) · Usar un enlace de GitHub Pages
+## Paso 4 · Publicar la interfaz de GitHub Pages
 
-El repositorio solo contiene **código**. No contiene datos de colegios, nombres ni claves. GitHub Pages publica la interfaz en [actanext.juteach.org](https://actanext.juteach.org/). El HTML llama al endpoint local `/api`; al desplegar el Worker de este repositorio en Cloudflare, este reenvía las solicitudes a Apps Script. Con la ruta del Worker activa, la aplicación no redirige ni abre una pestaña hacia el dominio de Google, y el navegador evita CORS porque solo se comunica con su mismo origen. Las solicitudes (incluida la clave ingresada) transitan por la infraestructura de Cloudflare; el Worker no escribe su contenido en registros ni lo almacena.
+El repositorio contiene la interfaz y el código, pero no los datos de colegios ni las claves. GitHub Pages publica la página en [actanext.juteach.org](https://actanext.juteach.org/). El HTML, el CSS, JavaScript y las imágenes están bajo `docs/`. La interfaz envía solicitudes a `/api` en el mismo dominio; Cloudflare las reenvía a Apps Script sin abrir otra pestaña ni mostrar la URL de Google en el navegador. Las solicitudes y claves transitan por Cloudflare; el Worker no registra ni almacena el contenido de los cuerpos.
 
 1. En GitHub, vaya a **Settings › Pages › Deploy from a branch** y elija `main` y la carpeta `/docs`. El dominio personalizado `actanext.juteach.org` debe estar asociado a Pages.
 2. En Cloudflare DNS, mantenga el registro CNAME `actanext` hacia `juanryjra.github.io` y active **Proxied** (nube naranja) para que la ruta del Worker pueda interceptar `/api`.
@@ -95,9 +97,7 @@ El repositorio solo contiene **código**. No contiene datos de colegios, nombres
 5. Asocie al Worker la ruta `actanext.juteach.org/api*`. El Worker solo acepta solicitudes `POST` del origen `https://actanext.juteach.org` y las reenvía al dominio fijo de Apps Script.
 6. La implementación de Apps Script debe permitir el acceso **Cualquier persona** para que el Worker pueda conectarse sin una sesión de Google. Las operaciones siguen protegidas por las claves de Coach y Administrador; no publique esas claves en el código.
 
-Activa primero el Worker y prueba la ruta; después publica la versión de `docs/index.html` que usa `/api`. Si cambia la implementación de Apps Script, actualiza `APPS_SCRIPT_URL` en Cloudflare. Si al abrir el endpoint de Apps Script directamente aparece **“No se encontró el archivo HTML llamado Index”**, `doGet()` usa `apps-script/Index.html` como respaldo, pero la interfaz pública de Pages no depende de ese HTML.
-
-Si al abrir la URL `/exec` aparece **“No se encontró el archivo HTML llamado Index”**, actualiza `Código.gs` desde `apps-script/Code.gs` y publica una nueva versión. `doGet()` intentará servir la copia pública de `apps-script/Index.html` como respaldo. Para que la interfaz quede alojada también dentro del proyecto y no dependa de GitHub, crea allí un archivo con **＋ › HTML**, nómbralo exactamente `Index` (sin escribir `.html`) y pega el contenido de `apps-script/Index.html`.
+Activa y prueba el Worker antes de desplegar la interfaz en `main`. Si cambia la URL de Apps Script, actualiza la variable `APPS_SCRIPT_URL` en Cloudflare. `GET /api` debe responder con el mensaje de método no permitido del Worker; la interfaz usa `POST /api`.
 
 ### Sincronizar GitHub ↔ Apps Script con clasp (opcional)
 
@@ -114,17 +114,17 @@ clasp push        # sube apps-script/ a Apps Script
 
 ## Editar textos y opciones
 
-| Qué cambiar | Formulario web (`Index.html` / `docs/index.html`) | Excel |
+| Qué cambiar | Formulario web (`docs/`) | Excel |
 |---|---|---|
-| Textos de tareas, sesiones, sugerencia, anotación | bloque `CONFIG` al inicio del `<script>` | hoja **Listas** |
+| Textos de tareas, sesiones, sugerencia, anotación | bloque `CONFIG` al inicio de `docs/app.js` | hoja **Listas** |
 | Cargos, áreas, duraciones | `CONFIG.cargos`, `CONFIG.areas`, `CONFIG.duraciones` | hoja **Listas** |
-| Colores | variables `:root` al inicio del `<style>` | — |
+| Colores y estilos | variables `:root` al inicio de `docs/styles.css` | — |
 | Lista de colegios | hoja **Colegios** (no se edita en el código) | hoja **Colegios** |
 
 **Importante:** los ID de las tareas (`c1…c6` con mallas, `s1…s5` sin mallas) enlazan todo con la hoja **Progreso**:
 - No los cambie.
 - Si agrega una tarea, póngale un ID nuevo en `CONFIG.tareas` (formulario), en `TAREAS` (`Code.gs`) y en la hoja **Listas**.
-- Después de editar `Index.html` o `Code.gs`, cree una **nueva versión** de la implementación en **Implementar › Gestionar implementaciones › Editar › Nueva versión**.
+- Los cambios en `docs/` se publican con GitHub Pages. Los cambios en `apps-script/Code.gs` requieren crear una **nueva versión** en **Implementar › Administrar implementaciones › Editar › Nueva versión**.
 
 ## Uso del Excel sin el formulario web
 

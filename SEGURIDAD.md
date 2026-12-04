@@ -15,7 +15,7 @@
 
 ## Protecciones incluidas
 
-- **Clave de acceso obligatoria:** se pide en cada llamada al servidor, tanto dentro de Apps Script como desde GitHub Pages. La clave no está escrita en el código, sino en *Propiedades del script*.
+- **Clave de acceso obligatoria:** se valida en cada operación del API. La clave no está escrita en el código, sino en *Propiedades del script*.
 - **Freno a la fuerza bruta:** cada intento fallido tarda; después de 10 intentos fallidos, el servidor se bloquea 15 minutos.
 - **Colegios en lista blanca:** solo se guardan colegios que existen en la hoja `Colegios` y que están activos.
 - **Tareas completas bloqueadas en el servidor:** aunque alguien manipule la página, el servidor ignora cualquier cambio a una tarea en *Completo*.
@@ -32,9 +32,8 @@
   - El progreso no guarda el nombre del coach.
   - Los nombres y las firmas quedan solo en el PDF que genera el coach.
 - **Protecciones de la página:**
-  - La página publicada en GitHub incluye *Content-Security-Policy*: solo se conecta a Google Apps Script y a las fuentes y librería necesarias.
+  - La página publicada en GitHub incluye *Content-Security-Policy*: el navegador solo se comunica con su mismo origen (`/api`) y carga recursos del propio sitio, las fuentes y la librería PDF necesarias.
   - Incluye `noindex` para no aparecer en buscadores y `no-referrer`.
-  - La versión de Apps Script no se puede incrustar en otros sitios (X-Frame-Options).
 
 ## Buenas prácticas para el equipo
 
@@ -42,11 +41,11 @@
 2. Cambie la clave cuando alguien salga del equipo con **Anexo 1 › Generar nueva clave** o ejecutando `rotarClave()`.
 3. En dispositivos compartidos, pulse **Limpiar formulario** al terminar. Así se borra el borrador con nombres y firmas. El historial de los colegios no se pierde.
 4. Antes de reiniciar un colegio, confirma su nombre y descarga o conserva cualquier información que necesites: el progreso y el seguimiento eliminados no se pueden recuperar desde la aplicación. Los PDF archivados sí se mantienen.
-5. Si usa Google Workspace, publique el Web App con acceso **solo para su organización**.
+5. Para que Cloudflare pueda acceder al API, publique el Web App de Apps Script con acceso **Cualquier persona**. Use una clave larga y compártala únicamente con los usuarios autorizados.
 6. Revise de vez en cuando quién tiene acceso a la hoja en Drive (**Compartir**).
 7. Para revocar todo de inmediato, use **Implementar › Gestionar implementaciones › Archivar**.
 
 ## Límites conocidos
 
-- Si publica en GitHub Pages, el Web App debe permitir el acceso a **Cualquier persona**. En ese caso la clave es la única barrera, así que use una clave larga y rótela.
+- Si publica en GitHub Pages con el Worker, el Web App debe permitir el acceso a **Cualquier persona**. Las solicitudes se validan con las claves de Coach o Administrador; el endpoint no debe incluir datos privados en su respuesta de estado.
 - El generador de PDF (`html2pdf.js`) se carga desde `cdnjs.cloudflare.com`. Sin internet, el formulario usa la impresión del navegador (*Guardar como PDF*).
