@@ -4,7 +4,7 @@
  * - Sirve el formulario (Index.html) como Web App.
  * - Lee la lista de colegios (hoja "Colegios").
  * - Guarda y consulta el progreso por colegio (hojas "Progreso", "Historial", "Reportes").
- * - Toda llamada exige la CLAVE DE ACCESO guardada en Propiedades del script (nunca en el código).
+ * - Las llamadas generales exigen ACCESS_KEY; el tablero requiere una clave ADMIN_KEY independiente.
  * - Las tareas en estado "Completo" NO se pueden modificar (se valida aquí, en el servidor).
  * - El progreso se liga SOLO al nombre del colegio (no se guarda el nombre del coach).
  *
@@ -13,15 +13,21 @@
 
 /* ======================= CONFIGURACIÓN ======================= */
 const HOJAS = {
+  CLAVES: 'Claves',
   COLEGIOS: 'Colegios',
   PROGRESO: 'Progreso',
   HISTORIAL: 'Historial',
-  REPORTES: 'Reportes'
+  REPORTES: 'Reportes',
+  PDFS: 'PDFs',
+  SEGUIMIENTO: 'Seguimiento'
 };
 // Encabezados esperados (fila 1 de cada hoja)
 const COL_PROGRESO = ['Clave', 'Colegio', 'Ruta', 'ID tarea', 'Tarea', 'Sesión', 'Estado', 'Fecha de la sesión', 'Última actualización'];
 const COL_HISTORIAL = ['Registrado', 'Colegio', 'Ruta', 'ID tarea', 'Tarea', 'Estado anterior', 'Estado nuevo', 'Sesión', 'Fecha de la sesión'];
 const COL_REPORTES = ['Registrado', 'Colegio', 'Fecha de la sesión', 'Duración', 'Ruta', 'Sesiones trabajadas', 'Áreas', 'N.° participantes', 'Tareas completas', 'Tareas pendientes', 'Sugerencia aplicada'];
+const COL_PDFS = ['Registrado', 'Colegio', 'Ruta', 'Fecha de la sesión', 'Archivo', 'ID de Drive'];
+const COL_SEGUIMIENTO = ['Colegio', 'Nota', 'Actualizado'];
+const MAX_PDF_BYTES = 5 * 1024 * 1024;
 
 // Catálogo de tareas válidas (debe coincidir con el formulario y con la hoja "Listas")
 const RUTAS = { 'Tiene mallas propias': 'con', 'No tiene mallas propias': 'sin' };
@@ -69,12 +75,17 @@ function doPost(e) {
 /** Único punto de entrada (google.script.run y doPost). */
 function api(action, key, data) {
   try {
-    const auth = verificarClave_(key);
+    const accionesAdmin = ['adminDashboard', 'guardarSeguimiento', 'descargarPdf'];
+    const auth = accionesAdmin.indexOf(action) >= 0 ? verificarClaveAdministrador_(key) : verificarClave_(key);
     if (auth !== true) return { error: auth };
     switch (action) {
       case 'colegios': return { data: listarColegios_() };
       case 'progreso': return { data: obtenerProgreso_(data || {}) };
       case 'guardar':  return { data: guardar_(data || {}) };
+      case 'guardarPdf': return { data: guardarPdf_(data || {}) };
+      case 'adminDashboard': return { data: obtenerTableroAdministrador_() };
+      case 'guardarSeguimiento': return { data: guardarSeguimiento_(data || {}) };
+      case 'descargarPdf': return { data: descargarPdf_(data || {}) };
       default: return { error: 'Acción no permitida' };
     }
   } catch (err) {
@@ -90,16 +101,33 @@ function verificarClave_(key) {
   if (fallos >= MAX_FALLOS) return 'LOCKED';
   const real = PropertiesService.getScriptProperties().getProperty('ACCESS_KEY');
   if (!real) throw publico_('El servidor no tiene clave configurada. Ejecute la función configurar().');
-  const k = String(key || '');
-  // comparación en tiempo constante
-  let diff = k.length ^ real.length;
-  for (let i = 0; i < real.length; i++) diff |= real.charCodeAt(i) ^ (k.charCodeAt(i) || 0);
-  if (diff !== 0) {
+  if (!claveCoincide_(key, real)) {
     cache.put('fallos', String(fallos + 1), BLOQUEO_SEG);
     Utilities.sleep(400); // frena ataques de fuerza bruta
     return 'AUTH';
   }
+  cache.remove('fallos');
   return true;
+}
+function verificarClaveAdministrador_(key) {
+  const cache = CacheService.getScriptCache();
+  const fallos = Number(cache.get('fallos-admin') || 0);
+  if (fallos >= MAX_FALLOS) return 'LOCKED';
+  const real = PropertiesService.getScriptProperties().getProperty('ADMIN_KEY');
+  if (!real) throw publico_('La clave administrativa no está configurada. Ejecute configurar().');
+  if (!claveCoincide_(key, real)) {
+    cache.put('fallos-admin', String(fallos + 1), BLOQUEO_SEG);
+    Utilities.sleep(400);
+    return 'ADMIN_AUTH';
+  }
+  cache.remove('fallos-admin');
+  return true;
+}
+function claveCoincide_(key, real) {
+  const k = String(key || '');
+  let diff = k.length ^ real.length;
+  for (let i = 0; i < real.length; i++) diff |= real.charCodeAt(i) ^ (k.charCodeAt(i) || 0);
+  return diff === 0;
 }
 function publico_(msg) { const e = new Error(msg); e.publico = true; return e; }
 
@@ -207,7 +235,7 @@ function guardar_(d) {
       const hs = hoja_(HOJAS.HISTORIAL, COL_HISTORIAL);
       hs.getRange(hs.getLastRow() + 1, 1, historial.length, COL_HISTORIAL.length).setValues(historial);
     }
-    // Resumen del reporte (sin nombres de personas ni firmas: minimización de datos)
+    // El resumen omite nombres y firmas; los PDF completos se archivan aparte en Drive privado.
     const prog = obtenerProgreso_({ colegio });
     const ids = Object.keys(catalogo);
     const completas = ids.filter(id => prog.tareas[id] && prog.tareas[id].estado === 'Completo').length;
@@ -226,11 +254,123 @@ function guardar_(d) {
   }
 }
 
+function guardarPdf_(d) {
+  const colegio = colegioValido_(d.colegio);
+  const base64 = String(d.base64 || '');
+  if (!base64 || base64.length > Math.ceil(MAX_PDF_BYTES * 4 / 3) + 8) throw publico_('El PDF está vacío o supera el tamaño permitido de 5 MB.');
+  const bytes = Utilities.base64Decode(base64);
+  if (!bytes.length || bytes.length > MAX_PDF_BYTES) throw publico_('El PDF supera el tamaño permitido de 5 MB.');
+  const firma = bytes.slice(0, 5).map(b => String.fromCharCode((b + 256) % 256)).join('');
+  if (firma !== '%PDF-') throw publico_('El archivo enviado no es un PDF válido.');
+
+  const nombre = limpiar_(d.nombre, 140).replace(/[\\/:*?"<>|]/g, '_') || 'Reporte.pdf';
+  const carpetaId = PropertiesService.getScriptProperties().getProperty('PDF_FOLDER_ID');
+  if (!carpetaId) throw publico_('La carpeta privada de reportes no está configurada. Ejecute configurar().');
+  const archivo = Drive.Files.create(
+    { name: nombre, mimeType: 'application/pdf', parents: [carpetaId] },
+    Utilities.newBlob(bytes, 'application/pdf', nombre),
+    { fields: 'id,name' }
+  );
+  const sh = hoja_(HOJAS.PDFS, COL_PDFS);
+  try {
+    sh.appendRow([new Date(), colegio, limpiar_(d.ruta, 80), aFecha_(d.fecha), archivo.name, archivo.id]);
+  } catch (err) {
+    Drive.Files.update({ trashed: true }, archivo.id, null, { fields: 'id' });
+    throw err;
+  }
+  return { nombre: archivo.name };
+}
+
+function obtenerTableroAdministrador_() {
+  const progreso = {};
+  listarColegios_().forEach(nombre => {
+    progreso[nombre.toLowerCase()] = {
+      colegio: nombre, ruta: '', completas: 0, total: 0, ultimoCambio: '', tareas: {}, seguimiento: '', seguimientoActualizado: ''
+    };
+  });
+  const { filas } = leerProgreso_();
+  filas.forEach(r => {
+    const item = progreso[String(r[1]).toLowerCase()];
+    if (!item) return;
+    item.tareas[String(r[3])] = String(r[6]);
+    const actualizado = r[8];
+    if (actualizado instanceof Date && (!item._actualizado || actualizado.getTime() > item._actualizado.getTime())) {
+      item._actualizado = actualizado;
+      item.ruta = String(r[2] || item.ruta);
+    }
+  });
+  const shSeguimiento = hoja_(HOJAS.SEGUIMIENTO, COL_SEGUIMIENTO);
+  const nSeguimiento = shSeguimiento.getLastRow() - 1;
+  if (nSeguimiento > 0) {
+    shSeguimiento.getRange(2, 1, nSeguimiento, COL_SEGUIMIENTO.length).getValues().forEach(r => {
+      const item = progreso[String(r[0]).toLowerCase()];
+      if (!item) return;
+      item.seguimiento = String(r[1] || '');
+      item.seguimientoActualizado = fechaHora_(r[2]);
+    });
+  }
+  const colegios = Object.keys(progreso).map(k => {
+    const item = progreso[k];
+    const rutaKey = RUTAS[item.ruta];
+    const tareas = rutaKey ? TAREAS[rutaKey] : {};
+    item.total = Object.keys(tareas).length;
+    item.completas = Object.keys(tareas).filter(id => item.tareas[id] === 'Completo').length;
+    item.ultimoCambio = fechaHora_(item._actualizado);
+    delete item.tareas;
+    delete item._actualizado;
+    return item;
+  });
+
+  const shPdfs = hoja_(HOJAS.PDFS, COL_PDFS);
+  const nPdfs = shPdfs.getLastRow() - 1;
+  const pdfs = nPdfs > 0 ? shPdfs.getRange(2, 1, nPdfs, COL_PDFS.length).getValues().slice(-300).reverse().map(r => ({
+    fecha: fechaHora_(r[0]), colegio: String(r[1]), ruta: String(r[2]), fechaSesion: aFecha_(r[3]), nombre: String(r[4]), id: String(r[5])
+  })) : [];
+  return { colegios, pdfs };
+}
+
+function guardarSeguimiento_(d) {
+  const colegio = colegioValido_(d.colegio);
+  const nota = limpiar_(d.nota, 2000);
+  const sh = hoja_(HOJAS.SEGUIMIENTO, COL_SEGUIMIENTO);
+  const n = sh.getLastRow() - 1;
+  const filas = n > 0 ? sh.getRange(2, 1, n, COL_SEGUIMIENTO.length).getValues() : [];
+  const idx = filas.findIndex(r => String(r[0]).toLowerCase() === colegio.toLowerCase());
+  const fila = [colegio, nota, new Date()];
+  if (idx >= 0) sh.getRange(idx + 2, 1, 1, fila.length).setValues([fila]);
+  else sh.appendRow(fila);
+  return { guardado: true };
+}
+
+function descargarPdf_(d) {
+  const id = String(d.id || '');
+  const sh = hoja_(HOJAS.PDFS, COL_PDFS);
+  const n = sh.getLastRow() - 1;
+  const ids = n > 0 ? sh.getRange(2, 6, n, 1).getValues().map(r => String(r[0])) : [];
+  if (!id || ids.indexOf(id) < 0) throw publico_('El PDF no existe en el archivo administrativo.');
+  const archivo = Drive.Files.get(id, { fields: 'id,name,mimeType,trashed' });
+  if (archivo.trashed || archivo.mimeType !== 'application/pdf') throw publico_('El PDF archivado no está disponible.');
+  const respuesta = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(id) + '?alt=media', {
+    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
+    muteHttpExceptions: true
+  });
+  if (respuesta.getResponseCode() !== 200) throw publico_('No fue posible descargar el PDF archivado.');
+  return {
+    nombre: archivo.name,
+    base64: Utilities.base64Encode(respuesta.getBlob().getBytes())
+  };
+}
+
+function fechaHora_(v) {
+  if (v instanceof Date) return Utilities.formatDate(v, Session.getScriptTimeZone(), "yyyy-MM-dd'T'HH:mm:ss");
+  return String(v || '');
+}
+
 /* ======================= CONFIGURACIÓN INICIAL ======================= */
 /**
  * Ejecute UNA vez desde el editor (botón ▶ Ejecutar con "configurar").
  * - Si el script NO está vinculado a la hoja, escriba el ID de la hoja en SPREADSHEET_ID.
- * - Genera una clave de acceso aleatoria y la muestra en el registro de ejecución.
+ * - Inicializa claves aleatorias, la carpeta privada de PDF y la hoja para elegir claves propias.
  */
 function configurar() {
   soloPropietario_();
@@ -238,9 +378,19 @@ function configurar() {
   const SPREADSHEET_ID = ''; // ← opcional: pegue aquí el ID si el script es independiente
   if (SPREADSHEET_ID) props.setProperty('SPREADSHEET_ID', SPREADSHEET_ID);
   if (!props.getProperty('ACCESS_KEY')) props.setProperty('ACCESS_KEY', nuevaClave_());
+  if (!props.getProperty('ADMIN_KEY')) props.setProperty('ADMIN_KEY', nuevaClave_());
+  if (!props.getProperty('PDF_FOLDER_ID')) {
+    const carpeta = Drive.Files.create(
+      { name: 'Anexo 1 - Reportes PDF privados', mimeType: 'application/vnd.google-apps.folder' },
+      null,
+      { fields: 'id' }
+    );
+    props.setProperty('PDF_FOLDER_ID', carpeta.id);
+  }
   hoja_(HOJAS.PROGRESO, COL_PROGRESO); hoja_(HOJAS.HISTORIAL, COL_HISTORIAL); hoja_(HOJAS.REPORTES, COL_REPORTES);
-  console.log('Clave de acceso: ' + props.getProperty('ACCESS_KEY'));
-  console.log('Compártala solo con los coaches autorizados. Para cambiarla ejecute rotarClave().');
+  hoja_(HOJAS.PDFS, COL_PDFS); hoja_(HOJAS.SEGUIMIENTO, COL_SEGUIMIENTO);
+  prepararHojaClaves_();
+  console.log('Configuración completada. Use la hoja "Claves" para definir sus claves y el menú Anexo 1 para guardarlas de forma protegida.');
 }
 /** Cambia la clave (todos deberán ingresar la nueva). */
 function rotarClave() {
@@ -249,6 +399,59 @@ function rotarClave() {
   PropertiesService.getScriptProperties().setProperty('ACCESS_KEY', k);
   CacheService.getScriptCache().remove('fallos');
   console.log('Nueva clave de acceso: ' + k);
+}
+function establecerClaveManual() {
+  soloPropietario_();
+  const ui = SpreadsheetApp.getUi();
+  const respuesta = ui.prompt('Definir clave de acceso', 'Escriba una clave de al menos 12 caracteres. Todos los coaches deberán usarla.', ui.ButtonSet.OK_CANCEL);
+  if (respuesta.getSelectedButton() !== ui.Button.OK) return;
+  const clave = String(respuesta.getResponseText() || '').trim();
+  if (clave.length < 12 || clave.length > 128) {
+    ui.alert('La clave debe tener entre 12 y 128 caracteres.');
+    return;
+  }
+  PropertiesService.getScriptProperties().setProperty('ACCESS_KEY', clave);
+  CacheService.getScriptCache().remove('fallos');
+  ui.alert('Clave actualizada. Comparta la nueva clave solo con los coaches autorizados.');
+}
+function prepararHojaClaves_() {
+  const ss = libro_();
+  let sh = ss.getSheetByName(HOJAS.CLAVES);
+  if (!sh) {
+    sh = ss.insertSheet(HOJAS.CLAVES);
+    sh.getRange('A1:B3').setValues([
+      ['Uso', 'Clave temporal para guardar'],
+      ['Coach', ''],
+      ['Administrador', '']
+    ]);
+    sh.getRange('A1:B1').setFontWeight('bold').setBackground('#010032').setFontColor('#ffffff');
+    sh.setColumnWidth(1, 180);
+    sh.setColumnWidth(2, 360);
+    sh.getRange('A5:B7').merge();
+    sh.getRange('A5').setValue('Escriba ambas claves en B2 y B3 y use Anexo 1 → Guardar claves desde esta hoja. Las celdas se vacían al guardarlas: las claves quedan en las propiedades privadas del script, no en la hoja.');
+    sh.getRange('A5').setWrap(true).setVerticalAlignment('middle');
+    sh.setRowHeight(5, 72);
+  }
+}
+function guardarClavesDesdeHoja() {
+  soloPropietario_();
+  const sh = libro_().getSheetByName(HOJAS.CLAVES);
+  if (!sh) throw new Error('No existe la hoja "Claves". Ejecute configurar() primero.');
+  const coach = String(sh.getRange('B2').getValue() || '').trim();
+  const admin = String(sh.getRange('B3').getValue() || '').trim();
+  if (coach.length < 12 || coach.length > 128 || admin.length < 12 || admin.length > 128) {
+    SpreadsheetApp.getUi().alert('Escriba dos claves de entre 12 y 128 caracteres en B2 y B3.');
+    return;
+  }
+  if (coach === admin) {
+    SpreadsheetApp.getUi().alert('Use claves distintas para Coach y Administrador.');
+    return;
+  }
+  const props = PropertiesService.getScriptProperties();
+  props.setProperties({ ACCESS_KEY: coach, ADMIN_KEY: admin });
+  CacheService.getScriptCache().removeAll(['fallos', 'fallos-admin']);
+  sh.getRange('B2:B3').clearContent();
+  SpreadsheetApp.getUi().alert('Claves guardadas en las propiedades privadas del script y borradas de la hoja.');
 }
 /** Las funciones de administración solo las puede ejecutar el propietario del script. */
 function soloPropietario_() {
@@ -268,9 +471,17 @@ function onOpen() {
   try {
     SpreadsheetApp.getUi().createMenu('Anexo 1')
       .addItem('Ver clave de acceso', 'mostrarClave')
+      .addItem('Definir clave personalizada', 'establecerClaveManual')
       .addItem('Generar nueva clave', 'rotarClaveMenu')
+      .addItem('Guardar claves desde esta hoja', 'guardarClavesDesdeHoja')
+      .addItem('Ver clave administrativa', 'mostrarClaveAdministrador')
       .addToUi();
   } catch (e) { /* script independiente: sin menú */ }
+}
+function mostrarClaveAdministrador() {
+  soloPropietario_();
+  const k = PropertiesService.getScriptProperties().getProperty('ADMIN_KEY') || '(sin configurar: ejecute configurar)';
+  SpreadsheetApp.getUi().alert('Clave administrativa', k, SpreadsheetApp.getUi().ButtonSet.OK);
 }
 function mostrarClave() {
   soloPropietario_();
