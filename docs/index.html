@@ -1,104 +1,198 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="es">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="robots" content="noindex, nofollow">
-  <meta name="referrer" content="no-referrer">
-  <meta name="theme-color" content="#010032">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-  <title>Compartir NEXT · Acceso</title>
-  <style>
-    :root {
-      color-scheme: light;
-      font-family: "Segoe UI", Arial, sans-serif;
-      color: #1d1b3a;
-      background: #f7f4fb;
-    }
-    * { box-sizing: border-box; }
-    body {
-      min-height: 100vh;
-      margin: 0;
-      display: grid;
-      place-items: center;
-      padding: 24px;
-      background:
-        radial-gradient(ellipse at 10% 12%, rgba(0, 207, 230, .12), transparent 34rem),
-        radial-gradient(ellipse at 92% 88%, rgba(212, 95, 173, .16), transparent 36rem),
-        #f7f4fb;
-    }
-    main {
-      width: min(100%, 560px);
-      padding: clamp(30px, 7vw, 58px);
-      border: 1px solid #e6deee;
-      border-radius: 28px;
-      background: rgba(255, 255, 255, .94);
-      box-shadow: 0 24px 70px rgba(37, 22, 72, .12);
-      text-align: center;
-    }
-    .brand {
-      margin: 0 0 12px;
-      color: #9048a4;
-      font-size: 13px;
-      font-weight: 800;
-      letter-spacing: .22em;
-      text-transform: uppercase;
-    }
-    h1 {
-      margin: 0;
-      color: #010032;
-      font-size: clamp(26px, 6vw, 38px);
-      line-height: 1.16;
-    }
-    .intro {
-      margin: 18px 0 28px;
-      color: #6b6888;
-      font-size: 16px;
-      line-height: 1.65;
-    }
-    .launch {
-      display: inline-flex;
-      min-height: 54px;
-      align-items: center;
-      justify-content: center;
-      gap: 12px;
-      padding: 0 24px;
-      border-radius: 999px;
-      background: linear-gradient(120deg, #9048a4, #d45fad 58%, #ff7abc);
-      box-shadow: 0 12px 25px rgba(144, 72, 164, .22);
-      color: white;
-      font-size: 15px;
-      font-weight: 700;
-      text-decoration: none;
-      transition: transform .2s ease, box-shadow .2s ease;
-    }
-    .launch:hover, .launch:focus-visible {
-      transform: translateY(-2px);
-      box-shadow: 0 16px 30px rgba(144, 72, 164, .3);
-    }
-    .launch:focus-visible { outline: 3px solid #00a7bb; outline-offset: 4px; }
-    .note {
-      margin: 20px 0 0;
-      color: #77728e;
-      font-size: 13px;
-      line-height: 1.55;
-    }
-    @media (prefers-reduced-motion: reduce) {
-      *, *::before, *::after { transition-duration: .01ms !important; }
-    }
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#010032">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self'; frame-src 'self' blob: about:; worker-src blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
+
+<title>Anexo 1 · Compartir NEXT</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
 </head>
 <body>
+<section class="portal-shell" id="portal">
+  <div class="portal-card">
+    <div class="portal-brand"><img class="portal-wordmark" src="assets/compartir-next-logotipo.png" alt="Compartir NEXT"></div>
+    <div class="role-grid">
+      <button type="button" class="role-card coach" id="enterCoach">
+        <img class="role-watermark" src="assets/compartir-next-simbolo.png" alt="">
+        <span class="role-icon"><img src="assets/icons8-coach.gif" alt="" aria-hidden="true"></span>
+        <span class="role-title">Coach</span><span class="role-arrow" aria-hidden="true">→</span>
+      </button>
+      <button type="button" class="role-card admin" id="enterAdmin">
+        <img class="role-watermark" src="assets/compartir-next-simbolo.png" alt="">
+        <span class="role-icon"><img src="assets/icons8-administrator.gif" alt="" aria-hidden="true"></span>
+        <span class="role-title">Administrador</span><span class="role-arrow" aria-hidden="true">→</span>
+      </button>
+    </div>
+    <div class="portal-controls"><label class="sound-toggle"><input type="checkbox" id="soundToggle"> Sonido</label></div>
+    <div class="portal-foot">Compartir NEXT · Acompañamiento con propósito</div>
+  </div>
+</section>
+<div class="page" id="app" hidden>
+  <div class="brand">
+    <img src="assets/logo-compartir-next.png" alt="Compartir NEXT">
+    <div class="sep"></div>
+    <h1><small>ANEXO 1</small>REPORTE DE SESIONES DE AJUSTE Y ALINEACIÓN CURRICULAR</h1>
+  </div>
+  <div class="bar"></div>
+  <div class="toolbar">
+    <div class="status"><i class="dot" id="connDot"></i><span id="connTxt">Conectando…</span></div>
+    <button type="button" id="btnReset" title="Limpiar formulario">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>
+      <span>Limpiar<span class="txt-long"> formulario</span></span></button>
+    <button type="button" class="primary" id="btnPdf">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14"/></svg>
+      <span>Generar PDF</span></button>
+    <button type="button" class="home-button" id="backToPortal">Inicio</button>
+  </div>
+
   <main>
-    <p class="brand">Compartir NEXT</p>
-    <h1>Acompañamiento con propósito</h1>
-    <p class="intro">Accede al formulario de seguimiento de sesiones y al panel administrativo de colegios.</p>
-    <a class="launch"
-       href="https://script.google.com/macros/s/AKfycbzpDlS78_71zownp1KbV0tSBLYrhdT-GbBltzgfn6QRfR5uPxxcKAlXm6M9053g_0E3/exec"
-       target="_blank" rel="noopener">
-      Abrir Compartir NEXT <span aria-hidden="true">↗</span>
-    </a>
-    <p class="note">La aplicación se abrirá en una pestaña nueva. Puedes compartir esta dirección de acceso de Compartir NEXT.</p>
+    <!-- ================= ENCABEZADO ================= -->
+    <div class="grid-head">
+      <label class="lbl" for="colegio">Institución Educativa:</label>
+      <div class="val" id="colegioBox"></div>
+      <label class="lbl" for="coach">Coach Académico Santillana:</label>
+      <div class="val"><input type="text" id="coach" data-k="coach" autocomplete="off"></div>
+      <label class="lbl" for="directivo">Directivo / Coordinador acompañante:</label>
+      <div class="val"><input type="text" id="directivo" data-k="directivo" autocomplete="off"></div>
+      <label class="lbl" for="ruta">Ruta metodológica aplicada:</label>
+      <div class="val">
+        <select id="ruta" data-k="ruta" style="min-width:260px"><option value="">Seleccione…</option></select>
+        <span class="hint" id="rutaHint"></span>
+      </div>
+      <div class="lbl">Fechas y duración:</div>
+      <div class="val">
+        <label class="field-inline"><span class="mini">Fecha</span><input type="date" id="fecha" data-k="fecha"></label>
+        <label class="field-inline"><span class="mini">Duración</span><select id="duracion" data-k="duracion"><option value="">Seleccione…</option></select></label>
+      </div>
+    </div>
+
+    <section class="history" id="history" hidden></section>
+
+    <!-- ================= 1. ÁREAS ================= -->
+    <h2>1. Participación por Áreas Básicas y Seguimiento Directivo</h2>
+    <div class="area-head"><span></span><span>Área Básica</span><span>Grados trabajados</span><span>N.° Docentes</span></div>
+    <div id="areas"></div>
+    <div class="total">Total participantes <b id="totalPart">0</b></div>
+
+    <h3>Registro de participantes</h3>
+    <p class="hint">El área o asignatura se sugiere automáticamente según las áreas y cantidades seleccionadas; puedes cambiarla para cada persona.</p>
+    <div id="roster"></div>
+
+    <!-- ================= 2. ACTIVIDADES ================= -->
+    <h2>2. Actividades y Ajustes Realizados por Sesión</h2>
+    <div class="route-tag" id="routeTag"></div>
+    <div id="sessions"></div>
+    <div class="cont-actions" id="contActions">
+      <button type="button" id="btnCont">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        Crear sesión de continuidad</button>
+      <span class="hint" id="contHint"></span>
+    </div>
+
+    <div class="summary">
+      <div>Avance de la ruta</div>
+      <div><span id="progressTxt">—</span><div class="progress"><i id="progressBar"></i></div></div>
+      <div class="pend">Tareas acumuladas para la próxima sesión</div>
+      <div class="pend" id="pendList"><span class="hint">Sin tareas pendientes.</span></div>
+    </div>
+
+    <section class="sugerencia" id="sugerencia">
+      <div class="sug-head">
+        <input type="checkbox" class="chk" id="sugSel">
+        <label for="sugSel"><strong>Sugerencia:</strong></label>
+        <span id="sugBadge"></span>
+      </div>
+      <div id="sugText"></div>
+    </section>
+
+    <div class="anotacion" id="anotacion"></div>
+
+    <!-- ================= FIRMAS ================= -->
+    <div class="firmas">
+      <div class="firma">
+        <header>Firma Coach Académico Santillana</header>
+        <div class="fields">
+          <label for="firmaCoachNombre">Nombre:</label><input type="text" id="firmaCoachNombre" data-k="firmaCoachNombre" autocomplete="off">
+          <label for="firmaCoachCargo">Cargo:</label><input type="text" id="firmaCoachCargo" data-k="firmaCoachCargo" autocomplete="off">
+        </div>
+        <div class="pad-wrap" data-pad="coach"><span class="x">✕</span><div class="guide"></div><div class="ph">Firme sobre la línea punteada con el dedo, lápiz o mouse</div><canvas></canvas></div>
+        <div class="pad-actions"><span class="hint" data-pad-state="coach"></span><button type="button" data-clear="coach">Borrar firma</button></div>
+      </div>
+      <div class="firma">
+        <header>Firma Coordinación Académica / Directivas</header>
+        <div class="fields">
+          <label for="firmaDirNombre">Nombre:</label><input type="text" id="firmaDirNombre" data-k="firmaDirNombre" autocomplete="off">
+          <label for="firmaDirCargo">Cargo:</label><div class="cargo-field">
+            <select id="firmaDirCargo" data-k="firmaDirCargo">
+              <option value="">Seleccione un cargo</option><option>Rector(a)</option><option>Director(a)</option><option>Coordinador(a) académico(a)</option><option>Coordinador(a)</option><option>Otro</option>
+            </select>
+            <input type="text" id="firmaDirCargoOtro" data-k="firmaDirCargoOtro" autocomplete="off" placeholder="Especifique el cargo" hidden>
+          </div>
+        </div>
+        <div class="pad-wrap" data-pad="dir"><span class="x">✕</span><div class="guide"></div><div class="ph">Firme sobre la línea punteada con el dedo, lápiz o mouse</div><canvas></canvas></div>
+        <div class="pad-actions"><span class="hint" data-pad-state="dir"></span><button type="button" data-clear="dir">Borrar firma</button></div>
+      </div>
+    </div>
+    <footer class="note">Compartir NEXT · Santillana</footer>
   </main>
+</div>
+
+<!-- Clave de acceso -->
+<div class="modal" id="keyModal" role="dialog" aria-modal="true" aria-labelledby="keyTitle">
+  <div class="box">
+    <h4 id="keyTitle">Clave de acceso</h4>
+    <p>Ingrese la clave entregada por la coordinación para consultar y guardar el progreso de los colegios. Se recuerda solo mientras esta pestaña esté abierta.</p>
+    <input type="password" id="keyInput" autocomplete="off" style="font:inherit;font-size:16px;border:1.5px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px">
+    <div class="err" id="keyErr"></div>
+    <div class="row"><button type="button" id="keyCancel">Trabajar sin conexión</button><button type="button" class="primary" id="keyOk">Ingresar</button></div>
+  </div>
+</div>
+<div class="modal" id="adminKeyModal" role="dialog" aria-modal="true" aria-labelledby="adminKeyTitle">
+  <div class="box">
+    <h4 id="adminKeyTitle">Acceso administrativo</h4>
+    <p>Ingrese la clave administrativa. No es la misma clave que usan los coaches.</p>
+    <input type="password" id="adminKeyInput" autocomplete="current-password">
+    <div class="err" id="adminKeyErr"></div>
+    <div class="row"><button type="button" id="adminKeyCancel">Cancelar</button><button type="button" class="primary" id="adminKeySubmit">Ingresar</button></div>
+  </div>
+</div>
+<div class="modal admin-modal" id="adminModal" role="dialog" aria-modal="true" aria-labelledby="adminTitle">
+  <div class="box">
+    <div class="admin-top"><h4 id="adminTitle">Avance y seguimiento de colegios</h4>
+      <div class="row"><button type="button" id="adminRefresh">Actualizar</button><button type="button" id="adminClose">Cerrar sesión</button></div></div>
+    <p class="admin-help">Los PDF archivados se guardan en una carpeta privada de Drive y solo se descargan desde esta vista autenticada.</p>
+    <div id="adminContent"><span class="hint">Cargando…</span></div>
+  </div>
+</div>
+<div class="modal reset-modal" id="resetSchoolModal" role="dialog" aria-modal="true" aria-labelledby="resetSchoolTitle">
+  <div class="box">
+    <h4 id="resetSchoolTitle">Reiniciar progreso del colegio</h4>
+    <p>Vas a reiniciar <strong id="resetSchoolName"></strong>.</p>
+    <div class="reset-warning">Se borrarán el avance actual, su historial de cambios, los resúmenes de sesiones y la nota de seguimiento. Los PDF archivados se conservarán. Esta acción no se puede deshacer.</div>
+    <label for="resetSchoolConfirm">Escribe el nombre exacto del colegio para confirmar</label>
+    <input type="text" id="resetSchoolConfirm" autocomplete="off" spellcheck="false">
+    <div class="err" id="resetSchoolErr" role="status"></div>
+    <div class="row"><button type="button" id="resetSchoolCancel">Cancelar</button><button type="button" class="primary" id="resetSchoolSubmit" disabled>Reiniciar progreso</button></div>
+  </div>
+</div>
+<!-- PDF listo -->
+<div class="modal" id="pdfModal" role="dialog" aria-modal="true">
+  <div class="box">
+    <h4>PDF generado</h4>
+    <p id="pdfMsg">El reporte está listo.</p>
+    <div class="row"><button type="button" id="pdfClose">Cerrar</button><a id="pdfLink" class="no-print" download><button type="button" class="primary">Abrir / descargar PDF</button></a></div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+<div id="pdfStage" aria-hidden="true"></div>
+
+<script src="app.js" defer></script>
 </body>
 </html>
