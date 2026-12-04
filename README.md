@@ -63,7 +63,13 @@ Guía paso a paso para cambiar la clave administrativa: [`GUIA_CAMBIAR_CONTRASEN
 
 La hoja **Claves** sirve para el ingreso inicial y no guarda las contraseñas una vez aplicadas. Mientras las escribes, cualquier editor del archivo podría verlas o consultar el historial de versiones; configura las claves solo como propietario y no compartas el archivo durante ese paso. La clave de coach se comparte con los coaches. La clave administrativa se entrega solo al administrador, quien entra por la portada para revisar avances, guardar notas de seguimiento y descargar PDF. La portada usa los logos de `assets/` y los iconos GIF de Icons8, incluye efectos al pasar el mouse y un sonido opcional que solo se reproduce si se activa; confirma que tu licencia de Icons8 cubra este uso y cualquier atribución requerida. Los PDF nuevos generados con conexión se guardan en Drive privado; los PDF anteriores no se pueden recuperar desde la aplicación.
 
-Desde el panel de Administrador también se puede reiniciar el progreso de un colegio. La acción exige seleccionar el colegio y escribir su nombre exacto; elimina el avance, su historial de cambios, resúmenes de sesión y nota de seguimiento, pero conserva los PDF archivados. Los formularios antiguos abiertos en dispositivos de coaches detectan el reinicio y no pueden restaurar progreso obsoleto al guardar.
+### Reiniciar el progreso de un colegio
+
+1. En la portada, entra por **Administrador** e inicia sesión con la clave administrativa.
+2. En la fila del colegio que corresponda, pulsa **Reiniciar progreso**.
+3. Revisa el nombre mostrado, escríbelo exactamente en el cuadro de confirmación y pulsa **Reiniciar progreso**.
+
+La acción elimina el avance actual, su historial de cambios, los resúmenes de sesiones y la nota de seguimiento de ese colegio. **Los PDF archivados se conservan.** El reinicio es irreversible; confirma el colegio antes de continuar. No borra al instante los borradores locales de dispositivos desconectados. Cuando una pestaña antigua de Coach consulta o intenta guardar después del reinicio, el servidor rechaza el progreso obsoleto y actualiza el estado antes de permitir nuevos guardados. Para esta función no hace falta volver a ejecutar `configurar()` ni cambiar las claves.
 
 Para actualizar una instalación existente, copia `apps-script/Code.gs` en `Código.gs` y `apps-script/Index.html` en el archivo HTML `Index`. No es necesario ejecutar `configurar()`, cambiar las claves ni modificar el manifiesto para publicar la función de reinicio. Luego, en **Implementar › Administrar implementaciones**, edita la implementación y publica una **nueva versión**. Si GitHub Pages redirige al Web App, `docs/index.html` no necesita cambios para esta actualización; solo cámbialo cuando cambie la URL de despliegue. En una instalación nueva, sigue todos los pasos de instalación anteriores.
 

@@ -5,7 +5,8 @@
 | Dato | Dónde se guarda | Quién lo ve |
 |---|---|---|
 | Lista de colegios | Hoja de Google **privada** (Drive del propietario) | Solo quien tenga acceso a la hoja |
-| Progreso, historial y resumen de reportes | Misma hoja privada (`Progreso`, `Historial`, `Reportes`) | Solo quien tenga acceso a la hoja |
+| Progreso, historial, reportes y seguimiento | Misma hoja privada (`Progreso`, `Historial`, `Reportes`, `Seguimiento`) | Solo quien tenga acceso a la hoja |
+| PDF archivados | Carpeta privada de Drive | El administrador puede descargarlos desde la aplicación |
 | Borrador del formulario (nombres, firmas) | `localStorage` del navegador del dispositivo | Solo ese dispositivo |
 | Clave de acceso | Propiedades del script (servidor) y `sessionStorage` (pestaña abierta) | Propietario y coaches autorizados |
 | Código del formulario y del servidor | GitHub | Público si el repositorio es público: **no contiene datos** |
@@ -23,6 +24,7 @@
   - Los textos se recortan.
   - Se neutralizan las fórmulas: un texto que empiece con `=`, `+`, `-` o `@` se guarda como texto.
 - **Bloqueo de concurrencia:** `LockService` evita que dos coaches sobrescriban datos al guardar al mismo tiempo.
+- **Reinicio administrativo por colegio:** exige la clave administrativa y confirmación con el nombre exacto. Borra el progreso, el historial, los reportes y la nota de seguimiento de ese colegio; conserva los PDF archivados. No puede borrar instantáneamente el borrador local de un dispositivo desconectado. Cuando una pestaña antigua consulta o intenta guardar después del reinicio, el servidor rechaza sus datos obsoletos y actualiza el estado antes de permitir nuevos guardados.
 - **Funciones de administración protegidas:** `configurar`, `rotarClave` y `mostrarClave` solo las ejecuta el propietario. Desde el navegador no se pueden llamar.
 - **Minimización de datos:**
   - La hoja `Reportes` no guarda nombres de participantes ni firmas.
@@ -38,9 +40,10 @@
 1. Comparta la **URL** y la **clave** por canales distintos.
 2. Cambie la clave cuando alguien salga del equipo con **Anexo 1 › Generar nueva clave** o ejecutando `rotarClave()`.
 3. En dispositivos compartidos, pulse **Limpiar formulario** al terminar. Así se borra el borrador con nombres y firmas. El historial de los colegios no se pierde.
-4. Si usa Google Workspace, publique el Web App con acceso **solo para su organización**.
-5. Revise de vez en cuando quién tiene acceso a la hoja en Drive (**Compartir**).
-6. Para revocar todo de inmediato, use **Implementar › Gestionar implementaciones › Archivar**.
+4. Antes de reiniciar un colegio, confirma su nombre y descarga o conserva cualquier información que necesites: el progreso y el seguimiento eliminados no se pueden recuperar desde la aplicación. Los PDF archivados sí se mantienen.
+5. Si usa Google Workspace, publique el Web App con acceso **solo para su organización**.
+6. Revise de vez en cuando quién tiene acceso a la hoja en Drive (**Compartir**).
+7. Para revocar todo de inmediato, use **Implementar › Gestionar implementaciones › Archivar**.
 
 ## Límites conocidos
 
