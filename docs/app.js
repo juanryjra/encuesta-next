@@ -2,8 +2,8 @@
    CONFIGURACIÓN — equivale a la hoja "Listas" del Excel
    ===================================================================== */
 const CONFIG = {
-  /* Proxy de mismo origen en Cloudflare; reenvía las solicitudes seguras a Apps Script. */
-  apiUrl: "/api",
+  /* La URL del API se define en config.js (no se edita aquí). */
+  apiUrl: (window.APP_CONFIG && String(window.APP_CONFIG.apiUrl || "").trim()) || "",
   rutas: ["Tiene mallas propias", "No tiene mallas propias"],
   rutaConMallas: "Tiene mallas propias",
   duraciones: [30,45,60,75,90,105,120,135,150,165,180,210,240,300,360,420,480], // minutos
@@ -45,7 +45,7 @@ const CONFIG = {
   ],
   anotacionTitulo: "Anotación: ",
   anotacion: "En la sesión, el coach guio a los docentes en la construcción y/o revisión curricular, se recomienda a las directivas, coordinación académica y/o lideres de área verificar, validar y aprobar que los cambios realizados estén plenamente alineados con su Plan de estudios y su Proyecto Educativo Institucional (PEI). ",
-  pdfLib: "https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js",
+  pdfLib: "vendor/html2pdf.bundle.min.js", /* html2pdf.js 0.10.1 alojado en el repositorio (sin CDN externo) */
   get logo(){ return document.querySelector(".brand img").src; }
 };
 const DRAFT_KEY = "anexo1_borrador_v2";
@@ -73,7 +73,10 @@ function toast(msg, ms = 3200){ const t = $("#toast"); t.textContent = msg; t.cl
    CONEXIÓN (API / local)
    ===================================================================== */
 const API = (() => {
-  const mode = CONFIG.apiUrl && !CONFIG.apiUrl.includes("{{") ? "remote" : "local";
+  /* Solo se aceptan dos destinos: la URL /exec de Apps Script o el proxy "/api" del mismo dominio. */
+  const apiValida = u => u === "/api" || /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(u);
+  const mode = apiValida(CONFIG.apiUrl) ? "remote" : "local";
+  if (CONFIG.apiUrl && mode === "local") console.warn("config.js: apiUrl no es una URL /exec válida de Apps Script.");
   let offline = mode === "local";
   const getKey = () => { try{ return sessionStorage.getItem(SESSION_KEY) || ""; }catch(e){ return ""; } };
   const setKey = k => { try{ k ? sessionStorage.setItem(SESSION_KEY, k) : sessionStorage.removeItem(SESSION_KEY); }catch(e){} };
