@@ -1,6 +1,11 @@
 /**
- * Anexo 1 · Compartir NEXT — Backend en Google Apps Script
+ * ActasNext · Anexo 1 · Compartir NEXT — Backend en Google Apps Script
  * ------------------------------------------------------------------
+ * DÓNDE VA: Extensiones › Apps Script de la hoja de cálculo (archivo Código.gs).
+ * La interfaz vive en https://actanext.juteach.org (GitHub Pages). Las llamadas
+ * pasan por un Worker de Cloudflare que añade un secreto (PROXY_SECRET) y la IP
+ * del usuario: este código rechaza cualquier llamada que no traiga ese secreto.
+ *
  * - Expone el API privado del formulario a través de una aplicación web.
  * - Lee la lista de colegios (hoja "Colegios").
  * - Guarda y consulta el progreso por colegio (hojas "Progreso", "Historial", "Reportes").
@@ -49,8 +54,10 @@ const TAREAS = {
   }
 };
 const ESTADOS = ['Completo', 'Incompleto', 'Pendiente'];
-const MAX_FALLOS = 10;           // intentos fallidos de clave antes de bloquear
+const MAX_FALLOS = 10;           // intentos fallidos de clave por dispositivo (IP) antes de bloquearlo
+const MAX_FALLOS_GLOBAL = 100;   // freno general ante ataques desde muchas IP
 const BLOQUEO_SEG = 15 * 60;     // 15 minutos
+let CLIENTE_ = 'desconocido';    // IP del usuario, enviada por el Worker de Cloudflare
 
 /* ======================= API WEB ======================= */
 function doGet() {
@@ -65,7 +72,15 @@ function doPost(e) {
   let out;
   try {
     const body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
-    out = api(body.action, body.key, body.data);
+    // Solo se aceptan solicitudes que vienen del Worker de Cloudflare (secreto compartido).
+    // Si alguien descubre la URL /exec y llama directo, se rechaza sin revisar la clave.
+    if (!proxyValido_(body.proxy)) {
+      Utilities.sleep(400);
+      out = { error: 'Solicitud inválida' };
+    } else {
+      CLIENTE_ = String(body.ip || 'desconocido').slice(0, 64);
+      out = api(body.action, body.key, body.data);
+    }
   } catch (err) {
     out = { error: 'Solicitud inválida' };
   }
@@ -100,32 +115,33 @@ function api(action, key, data) {
 
 /* ======================= SEGURIDAD ======================= */
 function verificarClave_(key) {
-  const cache = CacheService.getScriptCache();
-  const fallos = Number(cache.get('fallos') || 0);
-  if (fallos >= MAX_FALLOS) return 'LOCKED';
-  const real = PropertiesService.getScriptProperties().getProperty('ACCESS_KEY');
-  if (!real) throw publico_('El servidor no tiene clave configurada. Ejecute la función configurar().');
-  if (!claveCoincide_(key, real)) {
-    cache.put('fallos', String(fallos + 1), BLOQUEO_SEG);
-    Utilities.sleep(400); // frena ataques de fuerza bruta
-    return 'AUTH';
-  }
-  cache.remove('fallos');
-  return true;
+  return verificarCon_(key, 'ACCESS_KEY', 'AUTH', 'El servidor no tiene clave configurada. Ejecute la función configurar().');
 }
 function verificarClaveAdministrador_(key) {
+  return verificarCon_(key, 'ADMIN_KEY', 'ADMIN_AUTH', 'La clave administrativa no está configurada. Ejecute configurar().');
+}
+/** Compara la clave y cuenta los fallos por IP (y en total) para frenar la fuerza bruta. */
+function verificarCon_(key, propiedad, codigo, faltante) {
   const cache = CacheService.getScriptCache();
-  const fallos = Number(cache.get('fallos-admin') || 0);
-  if (fallos >= MAX_FALLOS) return 'LOCKED';
-  const real = PropertiesService.getScriptProperties().getProperty('ADMIN_KEY');
-  if (!real) throw publico_('La clave administrativa no está configurada. Ejecute configurar().');
+  const kIp = 'fallos:' + huella_(CLIENTE_), kGlobal = 'fallos:global';
+  const fallosIp = Number(cache.get(kIp) || 0), fallosGlobal = Number(cache.get(kGlobal) || 0);
+  if (fallosIp >= MAX_FALLOS || fallosGlobal >= MAX_FALLOS_GLOBAL) return 'LOCKED';
+  const real = PropertiesService.getScriptProperties().getProperty(propiedad);
+  if (!real) throw publico_(faltante);
   if (!claveCoincide_(key, real)) {
-    cache.put('fallos-admin', String(fallos + 1), BLOQUEO_SEG);
+    cache.putAll({ [kIp]: String(fallosIp + 1), [kGlobal]: String(fallosGlobal + 1) }, BLOQUEO_SEG);
     Utilities.sleep(400);
-    return 'ADMIN_AUTH';
+    return codigo;
   }
-  cache.remove('fallos-admin');
+  cache.remove(kIp);
   return true;
+}
+function huella_(v) {
+  return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(v), Utilities.Charset.UTF_8)).slice(0, 32);
+}
+function proxyValido_(valor) {
+  const real = PropertiesService.getScriptProperties().getProperty('PROXY_SECRET');
+  return !!real && claveCoincide_(valor, real);
 }
 function claveCoincide_(key, real) {
   const k = String(key || '');
@@ -450,6 +466,7 @@ function configurar() {
   if (SPREADSHEET_ID) props.setProperty('SPREADSHEET_ID', SPREADSHEET_ID);
   if (!props.getProperty('ACCESS_KEY')) props.setProperty('ACCESS_KEY', nuevaClave_());
   if (!props.getProperty('ADMIN_KEY')) props.setProperty('ADMIN_KEY', nuevaClave_());
+  if (!props.getProperty('PROXY_SECRET')) props.setProperty('PROXY_SECRET', Utilities.getUuid() + Utilities.getUuid());
   if (!props.getProperty('PDF_FOLDER_ID')) {
     const carpeta = Drive.Files.create(
       { name: 'Anexo 1 - Reportes PDF privados', mimeType: 'application/vnd.google-apps.folder' },
@@ -468,7 +485,7 @@ function rotarClave() {
   soloPropietario_();
   const k = nuevaClave_();
   PropertiesService.getScriptProperties().setProperty('ACCESS_KEY', k);
-  CacheService.getScriptCache().remove('fallos');
+  CacheService.getScriptCache().remove('fallos:global');
   console.log('Nueva clave de acceso: ' + k);
 }
 function establecerClaveManual() {
@@ -482,7 +499,7 @@ function establecerClaveManual() {
     return;
   }
   PropertiesService.getScriptProperties().setProperty('ACCESS_KEY', clave);
-  CacheService.getScriptCache().remove('fallos');
+  CacheService.getScriptCache().remove('fallos:global');
   ui.alert('Clave actualizada. Comparta la nueva clave solo con los coaches autorizados.');
 }
 function prepararHojaClaves_() {
@@ -525,7 +542,7 @@ function guardarClavesDesdeHoja() {
   }
   const props = PropertiesService.getScriptProperties();
   props.setProperties({ ACCESS_KEY: coach, ADMIN_KEY: admin });
-  CacheService.getScriptCache().removeAll(['fallos', 'fallos-admin']);
+  CacheService.getScriptCache().remove('fallos:global');
   sh.getRange('B2:B3').clearContent();
   SpreadsheetApp.getUi().alert('Claves guardadas en las propiedades privadas del script y borradas de la hoja.');
 }
@@ -542,18 +559,63 @@ function nuevaClave_() {
   return s.slice(0, 4) + '-' + s.slice(4, 9) + '-' + s.slice(9, 14);
 }
 
+/**
+ * Revisa que todo esté listo. Ejecútela desde el editor (▶ Ejecutar) o desde
+ * el menú Anexo 1 › Verificar instalación. No muestra las claves.
+ */
+function verificarInstalacion() {
+  soloPropietario_();
+  const props = PropertiesService.getScriptProperties();
+  const ss = libro_();
+  const ok = v => (v ? '✅' : '❌');
+  const lineas = [
+    ok(ss) + ' Hoja de cálculo: ' + (ss ? ss.getName() : 'no encontrada'),
+    ok(ss && ss.getSheetByName(HOJAS.COLEGIOS)) + ' Hoja "Colegios" (' + (ss && ss.getSheetByName(HOJAS.COLEGIOS) ? listarColegios_().length : 0) + ' colegios activos)',
+    ok(props.getProperty('ACCESS_KEY')) + ' Clave de Coach configurada',
+    ok(props.getProperty('ADMIN_KEY')) + ' Clave de Administrador configurada',
+    ok(props.getProperty('PDF_FOLDER_ID')) + ' Carpeta privada de PDF en Drive',
+    ok(props.getProperty('PROXY_SECRET')) + ' Secreto para Cloudflare (cópielo con el menú Anexo 1)',
+    ok(ScriptApp.getService().isEnabled()) + ' Aplicación web implementada' +
+      (ScriptApp.getService().isEnabled() ? ': ' + ScriptApp.getService().getUrl() : ' (Implementar › Nueva implementación)')
+  ];
+  const texto = lineas.join('\n');
+  console.log(texto);
+  try { SpreadsheetApp.getUi().alert('Estado de la instalación', texto, SpreadsheetApp.getUi().ButtonSet.OK); } catch (e) { /* ejecutado desde el editor */ }
+  return texto;
+}
+
 /** Menú en la hoja (solo si el script está vinculado a ella). */
 function onOpen() {
   try {
     SpreadsheetApp.getUi().createMenu('Anexo 1')
+      .addItem('Verificar instalación', 'verificarInstalacion')
       .addItem('Crear/mostrar hoja Claves', 'crearHojaClavesMenu')
       .addItem('Ver clave de acceso', 'mostrarClave')
       .addItem('Definir clave personalizada', 'establecerClaveManual')
       .addItem('Generar nueva clave', 'rotarClaveMenu')
       .addItem('Guardar claves desde esta hoja', 'guardarClavesDesdeHoja')
       .addItem('Ver clave administrativa', 'mostrarClaveAdministrador')
+      .addSeparator()
+      .addItem('Ver secreto para Cloudflare (PROXY_SECRET)', 'mostrarSecretoProxy')
+      .addItem('Generar nuevo secreto para Cloudflare', 'rotarSecretoProxy')
       .addToUi();
   } catch (e) { /* script independiente: sin menú */ }
+}
+/** Secreto que se copia en el Worker de Cloudflare (variable PROXY_SECRET). */
+function mostrarSecretoProxy() {
+  soloPropietario_();
+  const props = PropertiesService.getScriptProperties();
+  if (!props.getProperty('PROXY_SECRET')) props.setProperty('PROXY_SECRET', Utilities.getUuid() + Utilities.getUuid());
+  SpreadsheetApp.getUi().alert('Secreto para Cloudflare',
+    'Cópielo en el Worker › Settings › Variables and Secrets › PROXY_SECRET (tipo Secret):\n\n' + props.getProperty('PROXY_SECRET'),
+    SpreadsheetApp.getUi().ButtonSet.OK);
+}
+function rotarSecretoProxy() {
+  soloPropietario_();
+  const ui = SpreadsheetApp.getUi();
+  if (ui.alert('¿Generar un nuevo secreto?', 'La aplicación dejará de funcionar hasta que pegue el nuevo valor en Cloudflare.', ui.ButtonSet.YES_NO) !== ui.Button.YES) return;
+  PropertiesService.getScriptProperties().setProperty('PROXY_SECRET', Utilities.getUuid() + Utilities.getUuid());
+  mostrarSecretoProxy();
 }
 function mostrarClaveAdministrador() {
   soloPropietario_();
