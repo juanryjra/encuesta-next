@@ -9,6 +9,10 @@ exportaciones/
 .clasp.json
 .clasprc.json
 
+# Secretos locales
+.env
+*.env
+
 # Sistema / editores
 .DS_Store
 Thumbs.db
