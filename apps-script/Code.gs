@@ -27,13 +27,48 @@ const HOJAS = {
   REPORTES: 'Reportes',
   PDFS: 'PDFs',
   SEGUIMIENTO: 'Seguimiento',
-  PERFIL: 'Perfil'
+  PERFIL: 'Perfil',
+  TAREAS: 'Tareas',
+  TEXTOS: 'Textos'
 };
 // Encabezados esperados (fila 1 de cada hoja)
 // Progreso: una fila por colegio + área + grado + tarea (Área y Grado van al final para no romper hojas existentes)
 const COL_PROGRESO = ['Clave', 'Colegio', 'Ruta', 'ID tarea', 'Tarea', 'Sesión', 'Estado', 'Fecha de la sesión', 'Última actualización', 'Área', 'Grado'];
 const COL_HISTORIAL = ['Registrado', 'Colegio', 'Ruta', 'ID tarea', 'Tarea', 'Estado anterior', 'Estado nuevo', 'Sesión', 'Fecha de la sesión', 'Área', 'Grados'];
 const COL_PERFIL = ['Colegio', 'Ruta', 'Grados del año', 'Actualizado'];
+// Textos editables desde la hoja (si están vacíos se usan los de abajo)
+const COL_TAREAS = ['ID (no cambiar)', 'Ruta', 'Sesión (1, 2 o 3)', 'Título', 'Descripción', 'Nombre corto (historial y hoja Progreso)'];
+const COL_TEXTOS = ['Clave (no cambiar)', 'Texto', 'Para qué sirve'];
+const TAREAS_POR_DEFECTO = [
+  ["c1", "Con mallas", 1, "Tarea 1. Revisar referentes curriculares:", "Contrastar los estándares del plan y mallas institucionales con los de la malla tipo Compartir según grado y periodo; ajustar el plan institucional cuando se identifiquen incongruencias.", "Tarea 1. Revisar referentes curriculares"],
+  ["c2", "Con mallas", 1, "• Tarea 2. Mantener eje temático y completar contenidos programáticos:", "Conservar el eje temático como organizador principal y agregar o completar la columna de Contenidos programáticos (temas, conceptos, habilidades y procedimientos) guiándose por la distribución por módulos en Compartir Conocimientos e integrando las evidencias priorizadas en las propuestas de acción de Improve.", "Tarea 2. Mantener eje temático y completar contenidos programáticos"],
+  ["c3", "Con mallas", 2, "Tarea 3. Seleccionar objetivos de aprendizaje:", "Trasladar desde la malla Compartir los objetivos medibles que correspondan al grado, aprendizajes nucleares, contenidos, adaptándolos únicamente cuando el contexto institucional lo requiera.", "Tarea 3. Seleccionar objetivos de aprendizaje"],
+  ["c4", "Con mallas", 2, "• Tarea 4. Seleccionar evidencias de aprendizaje:", "Seleccionar de la malla Compartir las evidencias (lo que demuestra el estudiante) diferenciándolas del producto o actividad (el medio), tomando en cuenta las afirmaciones señaladas en las propuestas de acción Improve.", "Tarea 4. Seleccionar evidencias de aprendizaje"],
+  ["c5", "Con mallas", 2, "• Tarea 5. Organizar la evaluación:", "Clasificar los tres momentos evaluativos en la malla: Diagnóstica (saberes previos y prueba inicial Pleno), Formativa (actividades del libro, talleres Pleno, autoevaluación y coevaluación) y Sumativa (prueba de periodo, proyecto, exposición, quiz en Pleno, etc).", "Tarea 5. Organizar la evaluación"],
+  ["c6", "Con mallas", 3, "(Tarea 6):", "Revisar que las metodologías y estrategias didácticas están alienadas al proyecto institucional estrategias activas por periodo (ej. lectura guiada, resolución de problemas, indagación, estudio de casos), y/o revisar y adaptar las consideraciones meso curriculares (metodologías de área) de las fichas curriculares (pastillas) – Resultados IMPROVE y adaptar las metodologías necesarias.", "Tarea 6. Metodologías y estrategias didácticas"],
+  ["s1", "Sin mallas", 1, "Tarea 1. Reconocimiento de estructura Compartir:", "Explorar la organización de estándares, DBA y ejes temáticos en las mallas tipo Compartir.", "Tarea 1. Reconocimiento de estructura Compartir"],
+  ["s2", "Sin mallas", 1, "Tarea 2. Verificación y adición de contenidos programáticos:", "Cruzar la secuencia temática de Compartir con las propuestas de acción de los informes Improve. Los docentes verifican la cobertura de aprendizajes y añaden contenidos programáticos específicos (conceptos o habilidades base) necesarios para superar las brechas detectadas", "Tarea 2. Verificación y adición de contenidos programáticos"],
+  ["s3", "Sin mallas", 2, "Tarea 3. Análisis de evidencias sugeridas:", "Revisar las evidencias propuestas en la malla tipo Compartir distinguiendo el desempeño observable frente al producto esperado.", "Tarea 3. Análisis de evidencias sugeridas"],
+  ["s4", "Sin mallas", 2, "Tarea 4. Construcción y adición de instrumentos para evidencias:", "Con base en los resultados Improve, los docentes diseñan y añaden instrumentos concretos para recoger evidencias (rúbricas analíticas, listas de cotejo, guías de observación, portafolios o reactivos en Pleno) articulados con los momentos diagnóstico, formativo y sumativo.", "Tarea 4. Construcción y adición de instrumentos para evidencias"],
+  ["s5", "Sin mallas", 3, "Tarea 5.", "Seleccionar de la malla tipo Compartir las 2 o 3 estrategias didácticas clave que respaldarán el plan de intervención anual, teniendo en cuenta el PEI.", "Tarea 5. Estrategias didácticas clave"]
+];
+const TEXTOS_POR_DEFECTO = [
+  ["sesion1_titulo", "Sesión 1:\nReferentes y contenidos programáticos", "Título de la Sesión 1 (use salto de línea con Alt+Enter)"],
+  ["sesion1_insumo", "Propuestas de acción\n(Informes parciales)", "Insumo Improve de la Sesión 1"],
+  ["sesion2_titulo", "Sesión 2:\nObjetivos, evidencias e instrumentos", "Título de la Sesión 2 (use salto de línea con Alt+Enter)"],
+  ["sesion2_insumo", "Propuestas de acción\n(Informes parciales)", "Insumo Improve de la Sesión 2"],
+  ["sesion3_titulo", "Sesión 3:\nEstrategias y ruta curricular adaptativa", "Título de la Sesión 3 (use salto de línea con Alt+Enter)"],
+  ["sesion3_insumo", "Informe de cierre\nImprove", "Insumo Improve de la Sesión 3"],
+  ["continuidad_titulo", "Continuidad", "Título de las sesiones de continuidad"],
+  ["continuidad_insumo", "Tareas pendientes\nde sesiones anteriores", "Insumo de las sesiones de continuidad"],
+  ["sugerencia_1", "Ajustes a partir de Ruta Curricular Adaptativa – Informe longitudinal (entregado por Improve): ", "Párrafo 1 de la sugerencia (deje vacío para quitarlo)"],
+  ["sugerencia_2", "Analizar los aprendizajes del informe de cierre Improve, que indican hasta dónde llegó el aprendizaje y qué conviene hacer con cada uno para el siguiente año:", "Párrafo 2 de la sugerencia (deje vacío para quitarlo)"],
+  ["sugerencia_3", "• RECUPERAR: Aprendizajes de menor o media complejidad que no alcanzaron el nivel esperado; se integran como nivelación o prerrequisitos.", "Párrafo 3 de la sugerencia (deje vacío para quitarlo)"],
+  ["sugerencia_4", "• CONSOLIDAR: Aprendizajes en proceso de afianzamiento; requieren refuerzo sistemático y seguimiento formativo continuo.", "Párrafo 4 de la sugerencia (deje vacío para quitarlo)"],
+  ["sugerencia_5", "• ACELERAR: Aprendizajes de mayor complejidad ya dominados; permiten avanzar hacia retos de profundización.", "Párrafo 5 de la sugerencia (deje vacío para quitarlo)"],
+  ["anotacion_titulo", "Anotación: ", "Título de la anotación del acta"],
+  ["anotacion", "En la sesión, el coach guio a los docentes en la construcción y/o revisión curricular, se recomienda a las directivas, coordinación académica y/o lideres de área verificar, validar y aprobar que los cambios realizados estén plenamente alineados con su Plan de estudios y su Proyecto Educativo Institucional (PEI). ", "Texto de la anotación del acta"]
+];
 const COL_REPORTES = ['Registrado', 'Colegio', 'Fecha de la sesión', 'Duración', 'Ruta', 'Sesiones trabajadas', 'Áreas', 'N.° participantes', 'Tareas completas', 'Tareas pendientes', 'Sugerencia aplicada'];
 const COL_PDFS = ['Registrado', 'Colegio', 'Ruta', 'Fecha de la sesión', 'Archivo', 'ID de Drive'];
 const COL_SEGUIMIENTO = ['Colegio', 'Nota', 'Actualizado'];
@@ -99,10 +134,13 @@ function doPost(e) {
 function api(action, key, data) {
   try {
     const accionesAdmin = ['adminDashboard', 'adminColegio', 'guardarSeguimiento', 'descargarPdf', 'reiniciarProgresoColegio'];
-    const auth = accionesAdmin.indexOf(action) >= 0 ? verificarClaveAdministrador_(key) : verificarClave_(key);
+    const esAdmin = claveCoincide_(key, PropertiesService.getScriptProperties().getProperty('ADMIN_KEY') || '\u0000');
+    const auth = action === 'catalogo' && esAdmin ? true
+      : accionesAdmin.indexOf(action) >= 0 ? verificarClaveAdministrador_(key) : verificarClave_(key);
     if (auth !== true) return { error: auth };
     switch (action) {
       case 'colegios': return { data: listarColegios_() };
+      case 'catalogo': return { data: obtenerCatalogo_() };
       case 'progreso': return { data: obtenerProgreso_(data || {}) };
       case 'guardar':  return { data: guardar_(data || {}) };
       case 'guardarPdf': return { data: guardarPdf_(data || {}) };
@@ -231,6 +269,49 @@ function aFecha_(v) {
   if (v instanceof Date) return Utilities.formatDate(v, Session.getScriptTimeZone(), 'yyyy-MM-dd');
   return String(v || '');
 }
+/* ---------- Textos editables: hojas "Tareas" y "Textos" ---------- */
+/** Crea la hoja con los textos por defecto si no existe o está vacía. */
+function hojaConDatos_(nombre, encabezados, filas) {
+  const sh = hoja_(nombre, encabezados);
+  if (sh.getLastRow() < 2) {
+    sh.getRange(1, 1, 1, encabezados.length).setValues([encabezados]).setFontWeight('bold');
+    sh.getRange(2, 1, filas.length, encabezados.length).setValues(filas);
+    try { sh.setFrozenRows(1); sh.getRange(2, 1, filas.length, encabezados.length).setWrap(true).setVerticalAlignment('top'); } catch (e) { /* formato opcional */ }
+  }
+  const n = sh.getLastRow() - 1;
+  return n > 0 ? sh.getRange(2, 1, n, encabezados.length).getValues() : [];
+}
+/** Texto tal como se escribió en la hoja (sin la comilla que evita fórmulas), máx. 3000 caracteres. */
+const textoHoja_ = v => String(v == null ? '' : v).replace(/\r\n/g, '\n').trim().slice(0, 3000);
+function obtenerCatalogo_() {
+  const validos = {};
+  Object.keys(TAREAS).forEach(r => Object.keys(TAREAS[r]).forEach(id => { validos[id] = r; }));
+  const tareas = [];
+  hojaConDatos_(HOJAS.TAREAS, COL_TAREAS, TAREAS_POR_DEFECTO).forEach(r => {
+    const id = String(r[0] || '').trim().toLowerCase();
+    if (!validos[id]) return;                       // solo los ID que el sistema conoce
+    const sesion = Number(r[2]);
+    tareas.push({
+      id, sesion: sesion >= 1 && sesion <= 3 ? Math.floor(sesion) : null,
+      titulo: textoHoja_(r[3]), descripcion: textoHoja_(r[4]), corto: textoHoja_(r[5]).slice(0, 150)
+    });
+  });
+  const textos = {};
+  hojaConDatos_(HOJAS.TEXTOS, COL_TEXTOS, TEXTOS_POR_DEFECTO).forEach(r => {
+    const k = String(r[0] || '').trim();
+    if (/^[a-z0-9_]{3,40}$/.test(k)) textos[k] = textoHoja_(r[1]);
+  });
+  return { tareas, textos };
+}
+/** Nombres cortos para las hojas Progreso e Historial. */
+function nombresTareas_() {
+  const out = {};
+  try {
+    obtenerCatalogo_().tareas.forEach(t => { if (t.corto) out[t.id] = limpiar_(t.corto, 150); });
+  } catch (e) { /* si la hoja falla se usan los nombres del código */ }
+  return out;
+}
+
 /* ---------- Perfil del colegio: ruta y grados a intervenir en el año ---------- */
 function leerPerfiles_() {
   const sh = hoja_(HOJAS.PERFIL, COL_PERFIL);
@@ -285,7 +366,9 @@ function guardar_(d) {
   const colegio = colegioValido_(d.colegio);
   const rutaKey = RUTAS[d.ruta];
   if (!rutaKey) throw publico_('Ruta metodológica no válida.');
-  const catalogo = TAREAS[rutaKey];
+  const nombres = nombresTareas_();
+  const catalogo = {};
+  Object.keys(TAREAS[rutaKey]).forEach(id => { catalogo[id] = nombres[id] || TAREAS[rutaKey][id]; });
   const fechaSesion = /^\d{4}-\d{2}-\d{2}$/.test(String(d.fecha || '')) ? String(d.fecha) : '';
   const tareas = Array.isArray(d.tareas) ? d.tareas.slice(0, 20) : [];
   const gradosAnio = ordenGrados_(Array.isArray(d.gradosAnio) ? d.gradosAnio.map(String) : []);
@@ -609,6 +692,7 @@ function configurar() {
   }
   hoja_(HOJAS.PROGRESO, COL_PROGRESO); hoja_(HOJAS.HISTORIAL, COL_HISTORIAL); hoja_(HOJAS.REPORTES, COL_REPORTES);
   hoja_(HOJAS.PDFS, COL_PDFS); hoja_(HOJAS.SEGUIMIENTO, COL_SEGUIMIENTO); hoja_(HOJAS.PERFIL, COL_PERFIL);
+  obtenerCatalogo_();   // crea las hojas "Tareas" y "Textos" con los textos actuales
   prepararHojaClaves_();
   console.log('Configuración completada. Use la hoja "Claves" para definir sus claves y el menú Anexo 1 para guardarlas de forma protegida.');
 }
@@ -717,10 +801,23 @@ function verificarInstalacion() {
 }
 
 /** Menú en la hoja (solo si el script está vinculado a ella). */
+/** Crea las hojas "Tareas" y "Textos" con los textos actuales (si no existen o están vacías). */
+function crearHojasTextos() {
+  soloPropietario_();
+  obtenerCatalogo_();
+  try {
+    SpreadsheetApp.getUi().alert('Listo',
+      'En las hojas "Tareas" y "Textos" puede corregir títulos, descripciones y textos del acta.\n' +
+      'No cambie la columna A (ID / Clave). Los cambios se ven la próxima vez que un coach entre al formulario.',
+      SpreadsheetApp.getUi().ButtonSet.OK);
+  } catch (e) { /* desde el editor */ }
+}
+
 function onOpen() {
   try {
     SpreadsheetApp.getUi().createMenu('Anexo 1')
       .addItem('Verificar instalación', 'verificarInstalacion')
+      .addItem('Crear hojas de textos (Tareas y Textos)', 'crearHojasTextos')
       .addItem('Crear/mostrar hoja Claves', 'crearHojaClavesMenu')
       .addItem('Ver clave de acceso', 'mostrarClave')
       .addItem('Definir clave personalizada', 'establecerClaveManual')
