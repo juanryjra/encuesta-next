@@ -74,6 +74,20 @@ Sigue [`GUIA_ACTANEXT_JUTEACH.md`](GUIA_ACTANEXT_JUTEACH.md). La URL `/exec` de 
 - El PDF incluye la sección **3. Historial de tareas aplicadas en el colegio** (fecha, área, grados, tarea y estado) y la **firma de cada participante**.
 - Los registros de la versión anterior (sin área) se muestran como «Registro anterior sin área» y no bloquean tareas.
 
+## Qué se edita directamente en la hoja de cálculo (sin tocar GitHub)
+
+| Hoja | Qué se cambia | Cuándo se ve |
+|---|---|---|
+| **Colegios** | Lista de colegios (columna B), municipio (C), activo `Sí`/`No` (D) | Al entrar de nuevo al formulario |
+| **Tareas** | Título, descripción, sesión (1–3) y nombre corto de cada tarea | Al entrar de nuevo al formulario |
+| **Textos** | Títulos e insumos de las sesiones, párrafos de la sugerencia y anotación del acta | Al entrar de nuevo al formulario |
+| **Perfil** | Grados del año de cada colegio (corrección del administrador) | En la siguiente acta del colegio |
+
+- No cambie la columna A de **Tareas** y **Textos** (ID / Clave): es la que une el texto con el sistema y con el historial.
+- Si deja una celda vacía, se usa el texto original del código.
+- Agregar una tarea **nueva** (un ID que no existe) sí requiere cambiar `app.js` y `Code.gs`.
+- Si cambia el **nombre** de un colegio, use *Editar › Buscar y reemplazar › Todas las hojas* para no perder su historial.
+
 ## Mantenimiento
 
 | Quiero cambiar… | Dónde | ¿Qué hago después? |
