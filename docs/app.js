@@ -162,6 +162,8 @@ const API = (() => {
 const blank = () => ({
   colegio:"", coach:"", directivo:"", ruta:"", fecha:"", duracion:"", resetAt:"",
   gradosAnio: [],        // grados a intervenir en el año escolar (perfil del colegio)
+  gradosAnioFijo: false, // true cuando el colegio ya tiene grados configurados (no se cambian en el acta)
+  comboGuardado: "",
   areas: CONFIG.areas.map(() => ({ sel:false, grados:[], docentes:"" })),
   participantes: [],
   sesiones: [false, false, false],
@@ -273,7 +275,7 @@ async function changeColegio(name){
   if (name === S.colegio) return;
   S.colegio = name;
   // el progreso pertenece al colegio: se reinicia la parte 2 y se cargan su perfil e historial
-  Object.assign(S, { ruta:"", gradosAnio:[], cont:[], owner:{}, tareas:{}, sesiones:[false,false,false], sugerencia:false, resetAt:"" });
+  Object.assign(S, { ruta:"", gradosAnio:[], gradosAnioFijo:false, cont:[], owner:{}, tareas:{}, sesiones:[false,false,false], sugerencia:false, resetAt:"", comboGuardado:"" });
   $("#ruta").value = "";
   setRegistros([]);
   save(); await loadProgreso(true);
@@ -283,16 +285,23 @@ async function loadProgreso(adoptarPerfil){
   try{
     const p = await API.call("progreso", { colegio:S.colegio });
     const resetAt = String(p.resetAt || "");
-    if (resetAt && String(S.resetAt || "") !== resetAt){
-      const colegio = S.colegio;
-      Object.assign(S, blank(), { colegio, resetAt });
+    // Solo es un reinicio si esta acta ya tenía una marca anterior y cambió.
+    // (Antes también se borraba el acta al elegir un colegio reiniciado alguna vez.)
+    if (resetAt && S.resetAt && String(S.resetAt) !== resetAt){
+      const { colegio, coach, directivo, fecha, duracion, firmaCoachNombre, firmaCoachCargo, participantes, areas } = S;
+      // se borra el avance de la parte 2, pero se conservan los datos que el coach ya escribió
+      Object.assign(S, { ruta:"", gradosAnio:[], gradosAnioFijo:false, cont:[], owner:{}, tareas:{}, sesiones:[false,false,false], sugerencia:false, comboGuardado:"" },
+        { colegio, coach, directivo, fecha, duracion, firmaCoachNombre, firmaCoachCargo, participantes, areas });
+      $("#ruta").value = "";
       toast("El progreso de este colegio fue reiniciado por el administrador.");
     }
     S.resetAt = resetAt;
     setRegistros(p.registros);
     // La primera vez el coach llena ruta y grados; después se cargan solos desde la hoja "Perfil".
     if ((adoptarPerfil || !S.ruta) && p.ruta && !S.ruta){ S.ruta = p.ruta; $("#ruta").value = p.ruta; }
-    if ((adoptarPerfil || !S.gradosAnio.length) && Array.isArray(p.gradosAnio) && p.gradosAnio.length && !S.gradosAnio.length) setGradosAnio(p.gradosAnio);
+    // Los grados del año, una vez configurados para el colegio, quedan fijos en las siguientes actas.
+    if (Array.isArray(p.gradosAnio) && p.gradosAnio.length){ setGradosAnio(p.gradosAnio); S.gradosAnioFijo = true; }
+    else S.gradosAnioFijo = false;
   }catch(e){ toast(e.message); }
   save(); renderAll();
 }
@@ -350,9 +359,15 @@ function setGradosAnio(list){
 }
 function renderGradosAnio(){
   const box = $("#gradosAnio"); box.innerHTML = "";
+  const fijo = !!S.gradosAnioFijo;
+  box.classList.toggle("fijo", fijo);
+  $("#gradosAnioHint").innerHTML = fijo
+    ? `🔒 <b>Configurado para ${esc(S.colegio)}.</b> No se puede cambiar en las actas; si hay un error, el administrador lo corrige en la hoja «Perfil».`
+    : S.colegio ? "Seleccione del 1° al 11° los grados que se intervienen este año. <b>Al guardar el acta quedan fijos para este colegio.</b>"
+                : "Seleccione primero el colegio.";
   CONFIG.grados.forEach(g => {
     const w = el("label", { class:"grade" });
-    const c = el("input", { type:"checkbox", "aria-label":`Grado ${g} a intervenir en el año` }); c.checked = S.gradosAnio.includes(g);
+    const c = el("input", { type:"checkbox", "aria-label":`Grado ${g} a intervenir en el año` }); c.checked = S.gradosAnio.includes(g); c.disabled = fijo;
     c.addEventListener("change", () => {
       setGradosAnio(c.checked ? [...S.gradosAnio, g] : S.gradosAnio.filter(x => x !== g));
       onCombosChange(); renderAreas(); renderSessions(); refresh(); save();
@@ -406,6 +421,7 @@ function renderRoster(){
   let autoAreaChanged = false;
   for (let i = 0; i < n; i++){
     const p = S.participantes[i];
+    const P = () => (S.participantes[i] ||= { nombre:"", cargo:"", area:"", areaAuto:false });
     const areaSugerida = areasSugeridas[i] || "";
     if (p.areaAuto || (!p.area && areaSugerida)){
       if (p.area !== areaSugerida || p.areaAuto !== !!areaSugerida) autoAreaChanged = true;
@@ -413,8 +429,8 @@ function renderRoster(){
     }
     const tr = el("tr"); tr.append(el("td", {}, i + 1));
     const tdN = el("td"); const inN = el("input", { type:"text", autocomplete:"off", placeholder:"Nombre completo", "aria-label":`Nombre participante ${i + 1}` }); inN.value = p.nombre;
-    inN.addEventListener("input", () => { p.nombre = inN.value; syncPartSig(i); save(); }); tdN.append(inN);
-    const mk = (opts, key, ph) => { const td = el("td"); const s = el("select", { "aria-label":`${ph} participante ${i + 1}` }); s.append(new Option(ph, "")); opts.forEach(o => s.append(new Option(o, o))); s.value = p[key]; s.addEventListener("change", () => { p[key] = s.value; if (key === "area") p.areaAuto = false; syncPartSig(i); save(); }); td.append(s); return td; };
+    inN.addEventListener("input", () => { P().nombre = inN.value; syncPartSig(i); save(); }); tdN.append(inN);
+    const mk = (opts, key, ph) => { const td = el("td"); const s = el("select", { "aria-label":`${ph} participante ${i + 1}` }); s.append(new Option(ph, "")); opts.forEach(o => s.append(new Option(o, o))); s.value = p[key]; s.addEventListener("change", () => { P()[key] = s.value; if (key === "area") P().areaAuto = false; syncPartSig(i); save(); }); td.append(s); return td; };
     tr.append(tdN, mk(CONFIG.cargos, "cargo", "Cargo"), mk(CONFIG.areasRegistro, "area", "Área / asignatura"));
     tb.append(tr);
   }
@@ -727,6 +743,7 @@ async function saveProgress(){
     if (res && Array.isArray(res.registros)) setRegistros(res.registros);
     S.resetAt = (res && res.resetAt) || S.resetAt;
     S.comboGuardado = comboSig();
+    if (S.gradosAnio.length && !S.gradosAnioFijo){ S.gradosAnioFijo = true; renderGradosAnio(); }
     save(); return true;
   }catch(e){
     if (e.message !== "RESET_REQUIRED") throw e;
