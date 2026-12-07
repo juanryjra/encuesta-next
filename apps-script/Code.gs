@@ -8,7 +8,9 @@
  *
  * - Expone el API privado del formulario a través de una aplicación web.
  * - Lee la lista de colegios (hoja "Colegios").
- * - Guarda y consulta el progreso por colegio (hojas "Progreso", "Historial", "Reportes").
+ * - Guarda y consulta el progreso por colegio + área + grado (hojas "Progreso", "Historial", "Reportes").
+ *   Una tarea completada en Matemáticas 1°–5° sigue disponible para Matemáticas 6°–9° o para otra área.
+ * - Guarda el perfil del colegio: ruta metodológica y grados a intervenir en el año (hoja "Perfil").
  * - Las llamadas generales exigen ACCESS_KEY; el tablero requiere una clave ADMIN_KEY independiente.
  * - Las tareas en estado "Completo" NO se pueden modificar (se valida aquí, en el servidor).
  * - El progreso se liga SOLO al nombre del colegio (no se guarda el nombre del coach).
@@ -24,11 +26,14 @@ const HOJAS = {
   HISTORIAL: 'Historial',
   REPORTES: 'Reportes',
   PDFS: 'PDFs',
-  SEGUIMIENTO: 'Seguimiento'
+  SEGUIMIENTO: 'Seguimiento',
+  PERFIL: 'Perfil'
 };
 // Encabezados esperados (fila 1 de cada hoja)
-const COL_PROGRESO = ['Clave', 'Colegio', 'Ruta', 'ID tarea', 'Tarea', 'Sesión', 'Estado', 'Fecha de la sesión', 'Última actualización'];
-const COL_HISTORIAL = ['Registrado', 'Colegio', 'Ruta', 'ID tarea', 'Tarea', 'Estado anterior', 'Estado nuevo', 'Sesión', 'Fecha de la sesión'];
+// Progreso: una fila por colegio + área + grado + tarea (Área y Grado van al final para no romper hojas existentes)
+const COL_PROGRESO = ['Clave', 'Colegio', 'Ruta', 'ID tarea', 'Tarea', 'Sesión', 'Estado', 'Fecha de la sesión', 'Última actualización', 'Área', 'Grado'];
+const COL_HISTORIAL = ['Registrado', 'Colegio', 'Ruta', 'ID tarea', 'Tarea', 'Estado anterior', 'Estado nuevo', 'Sesión', 'Fecha de la sesión', 'Área', 'Grados'];
+const COL_PERFIL = ['Colegio', 'Ruta', 'Grados del año', 'Actualizado'];
 const COL_REPORTES = ['Registrado', 'Colegio', 'Fecha de la sesión', 'Duración', 'Ruta', 'Sesiones trabajadas', 'Áreas', 'N.° participantes', 'Tareas completas', 'Tareas pendientes', 'Sugerencia aplicada'];
 const COL_PDFS = ['Registrado', 'Colegio', 'Ruta', 'Fecha de la sesión', 'Archivo', 'ID de Drive'];
 const COL_SEGUIMIENTO = ['Colegio', 'Nota', 'Actualizado'];
@@ -54,6 +59,9 @@ const TAREAS = {
   }
 };
 const ESTADOS = ['Completo', 'Incompleto', 'Pendiente'];
+const AREAS = ['Lenguaje', 'Matemáticas', 'Ciencias Naturales', 'Ciencias Sociales'];
+const GRADOS = ['1°', '2°', '3°', '4°', '5°', '6°', '7°', '8°', '9°', '10°', '11°'];
+const ordenGrados_ = lista => GRADOS.filter(g => lista.indexOf(g) >= 0);
 const MAX_FALLOS = 10;           // intentos fallidos de clave por dispositivo (IP) antes de bloquearlo
 const MAX_FALLOS_GLOBAL = 100;   // freno general ante ataques desde muchas IP
 const BLOQUEO_SEG = 15 * 60;     // 15 minutos
@@ -157,7 +165,7 @@ function limpiar_(v, max) {
   if (/^[=+\-@]/.test(s)) s = "'" + s;
   return s;
 }
-const clave_ = (colegio, id) => colegio.toLowerCase() + '|' + id;
+const clave_ = (colegio, area, grado, id) => [colegio, area, grado, id].join('|').toLowerCase();
 function resetPropertyKey_(colegio) {
   const digest = Utilities.computeDigest(
     Utilities.DigestAlgorithm.SHA_256,
@@ -207,27 +215,71 @@ function colegioValido_(nombre) {
 }
 function leerProgreso_() {
   const sh = hoja_(HOJAS.PROGRESO, COL_PROGRESO);
+  asegurarEncabezados_(sh, COL_PROGRESO);
   const n = sh.getLastRow() - 1;
   return { sh, filas: n > 0 ? sh.getRange(2, 1, n, COL_PROGRESO.length).getValues() : [] };
+}
+/** Si la hoja venía de la versión anterior (sin Área/Grado), agrega los encabezados que faltan. */
+function asegurarEncabezados_(sh, encabezados) {
+  const actuales = sh.getRange(1, 1, 1, encabezados.length).getValues()[0];
+  if (encabezados.some((h, i) => String(actuales[i] || '') !== h)) {
+    sh.getRange(1, 1, 1, encabezados.length).setValues([encabezados]).setFontWeight('bold');
+  }
 }
 function aFecha_(v) {
   if (v instanceof Date) return Utilities.formatDate(v, Session.getScriptTimeZone(), 'yyyy-MM-dd');
   return String(v || '');
 }
+/* ---------- Perfil del colegio: ruta y grados a intervenir en el año ---------- */
+function leerPerfiles_() {
+  const sh = hoja_(HOJAS.PERFIL, COL_PERFIL);
+  const n = sh.getLastRow() - 1;
+  return { sh, filas: n > 0 ? sh.getRange(2, 1, n, COL_PERFIL.length).getValues() : [] };
+}
+function perfilDe_(filas, colegio) {
+  const r = filas.find(f => String(f[0]).toLowerCase() === colegio.toLowerCase());
+  return r ? { ruta: String(r[1] || ''), gradosAnio: ordenGrados_(String(r[2] || '').split(',').map(g => g.trim())) } : { ruta: '', gradosAnio: [] };
+}
+/** Los grados del año se fijan la primera vez; después solo se pueden cambiar editando la hoja "Perfil". */
+function guardarPerfil_(colegio, ruta, gradosAnio) {
+  const { sh, filas } = leerPerfiles_();
+  const i = filas.findIndex(f => String(f[0]).toLowerCase() === colegio.toLowerCase());
+  const existentes = i >= 0 ? String(filas[i][2] || '').trim() : '';
+  const fila = [colegio, ruta, existentes || gradosAnio.join(', '), new Date()];
+  if (i >= 0) sh.getRange(i + 2, 1, 1, fila.length).setValues([fila]);
+  else sh.appendRow(fila);
+}
+
+/**
+ * Progreso del colegio. Devuelve:
+ *  - ruta y gradosAnio (perfil)
+ *  - registros: [{ area, grado, id, estado, sesion, fecha }] — uno por área + grado + tarea
+ */
 function obtenerProgreso_(data) {
   const colegio = colegioValido_(data.colegio);
   const { filas } = leerProgreso_();
-  const tareas = {};
-  let ruta = '', ultima = 0;
+  const perfil = perfilDe_(leerPerfiles_().filas, colegio);
+  const registros = [];
+  let ruta = perfil.ruta, ultima = 0;
   filas.forEach(r => {
     if (String(r[1]).toLowerCase() !== colegio.toLowerCase()) return;
-    const id = String(r[3]);
-    tareas[id] = { estado: String(r[6]), sesion: String(r[5]), fecha: aFecha_(r[7]), ruta: String(r[2]) };
+    registros.push({
+      area: String(r[9] || ''), grado: String(r[10] || ''), id: String(r[3]),
+      estado: String(r[6]), sesion: String(r[5]), fecha: aFecha_(r[7])
+    });
     const t = r[8] instanceof Date ? r[8].getTime() : 0;
-    if (t >= ultima) { ultima = t; ruta = String(r[2]); }
+    if (!perfil.ruta && t >= ultima) { ultima = t; ruta = String(r[2]); }
   });
-  return { ruta, tareas, resetAt: resetAtColegio_(colegio) };
+  return { ruta, gradosAnio: perfil.gradosAnio, registros, resetAt: resetAtColegio_(colegio) };
 }
+
+/**
+ * Guarda el avance de una sesión.
+ *  d.trabajo: [{ area, grados:[...] }]  áreas y grados trabajados en esta sesión
+ *  d.tareas:  [{ id, estado, sesion }]  estado de cada tarea en esta sesión
+ * Cada tarea se registra para cada área + grado trabajado. Lo que ya está "Completo"
+ * para esa área y grado no se modifica.
+ */
 function guardar_(d) {
   const colegio = colegioValido_(d.colegio);
   const rutaKey = RUTAS[d.ruta];
@@ -235,6 +287,16 @@ function guardar_(d) {
   const catalogo = TAREAS[rutaKey];
   const fechaSesion = /^\d{4}-\d{2}-\d{2}$/.test(String(d.fecha || '')) ? String(d.fecha) : '';
   const tareas = Array.isArray(d.tareas) ? d.tareas.slice(0, 20) : [];
+  const gradosAnio = ordenGrados_(Array.isArray(d.gradosAnio) ? d.gradosAnio.map(String) : []);
+
+  // Áreas y grados válidos de esta sesión
+  const trabajo = [];
+  (Array.isArray(d.trabajo) ? d.trabajo.slice(0, AREAS.length) : []).forEach(t => {
+    const area = AREAS.find(a => a === String(t && t.area));
+    const grados = ordenGrados_(Array.isArray(t && t.grados) ? t.grados.map(String) : []);
+    if (area && grados.length && !trabajo.some(x => x.area === area)) trabajo.push({ area, grados });
+  });
+  if (!trabajo.length) throw publico_('Seleccione al menos un área con sus grados en la parte 1.');
 
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
@@ -245,9 +307,10 @@ function guardar_(d) {
     }
     const { sh, filas } = leerProgreso_();
     const idx = {};
-    filas.forEach((r, i) => { idx[String(r[0])] = i; });
+    filas.forEach((r, i) => { idx[String(r[0]).toLowerCase()] = i; });
     const ahora = new Date();
     const nuevas = [], historial = [], vistos = {};
+    let cambiosEnFilas = false;
 
     tareas.forEach(t => {
       const id = String(t.id || '');
@@ -256,29 +319,41 @@ function guardar_(d) {
       const estado = ESTADOS.indexOf(t.estado) >= 0 ? t.estado : null;
       if (!estado) return;
       const sesion = limpiar_(t.sesion, 60);
-      const k = clave_(colegio, id);
-      const i = idx[k];
-      const anterior = i != null ? String(filas[i][6]) : '';
-      if (anterior === 'Completo') return;                // las completas quedan bloqueadas
-      const fila = [k, colegio, d.ruta, id, catalogo[id], sesion, estado, fechaSesion, ahora];
-      if (i != null) { filas[i] = fila; sh.getRange(i + 2, 1, 1, fila.length).setValues([fila]); }
-      else nuevas.push(fila);
-      if (anterior !== estado) historial.push([ahora, colegio, d.ruta, id, catalogo[id], anterior || '—', estado, sesion, fechaSesion]);
+      trabajo.forEach(({ area, grados }) => {
+        const cambiados = [], anteriores = {};
+        grados.forEach(grado => {
+          const k = clave_(colegio, area, grado, id);
+          const i = idx[k];
+          const anterior = i != null ? String(filas[i][6]) : '';
+          if (anterior === 'Completo') return;            // completa para esta área y grado: bloqueada
+          const fila = [k, colegio, d.ruta, id, catalogo[id], sesion, estado, fechaSesion, ahora, area, grado];
+          if (i != null) { filas[i] = fila; cambiosEnFilas = true; }
+          else nuevas.push(fila);
+          if (anterior !== estado) { cambiados.push(grado); anteriores[anterior || '—'] = true; }
+        });
+        if (cambiados.length) historial.push([ahora, colegio, d.ruta, id, catalogo[id], Object.keys(anteriores).join(' / '), estado, sesion, fechaSesion, area, cambiados.join(', ')]);
+      });
     });
+    if (cambiosEnFilas) sh.getRange(2, 1, filas.length, COL_PROGRESO.length).setValues(filas);
     if (nuevas.length) sh.getRange(sh.getLastRow() + 1, 1, nuevas.length, COL_PROGRESO.length).setValues(nuevas);
     if (historial.length) {
       const hs = hoja_(HOJAS.HISTORIAL, COL_HISTORIAL);
+      asegurarEncabezados_(hs, COL_HISTORIAL);
       hs.getRange(hs.getLastRow() + 1, 1, historial.length, COL_HISTORIAL.length).setValues(historial);
     }
-    // El resumen omite nombres y firmas; los PDF completos se archivan aparte en Drive privado.
+    if (gradosAnio.length) guardarPerfil_(colegio, d.ruta, gradosAnio);
+
+    // Resumen sin nombres ni firmas. "Tareas completas" = completas para TODAS las áreas y grados de esta sesión.
     const prog = obtenerProgreso_({ colegio });
     const ids = Object.keys(catalogo);
-    const completas = ids.filter(id => prog.tareas[id] && prog.tareas[id].estado === 'Completo').length;
+    const completa = id => trabajo.every(({ area, grados }) => grados.every(g =>
+      prog.registros.some(r => r.id === id && r.area === area && r.grado === g && r.estado === 'Completo')));
+    const completas = ids.filter(completa).length;
     const rs = hoja_(HOJAS.REPORTES, COL_REPORTES);
     rs.appendRow([
       ahora, colegio, fechaSesion, limpiar_(d.duracion, 40), d.ruta,
       (Array.isArray(d.sesiones) ? d.sesiones : []).map(s => limpiar_(s, 40)).join(', '),
-      (Array.isArray(d.areas) ? d.areas : []).map(s => limpiar_(s, 40)).join(', '),
+      trabajo.map(t => t.area + ' (' + t.grados.join(', ') + ')').join('; '),
       Math.max(0, Math.min(200, Number(d.participantes) || 0)),
       completas + ' de ' + ids.length, ids.length - completas, d.sugerencia ? 'Sí' : 'No'
     ]);
@@ -320,18 +395,24 @@ function obtenerTableroAdministrador_() {
   const progreso = {};
   listarColegios_().forEach(nombre => {
     progreso[nombre.toLowerCase()] = {
-      colegio: nombre, ruta: '', completas: 0, total: 0, ultimoCambio: '', tareas: {}, seguimiento: '', seguimientoActualizado: ''
+      colegio: nombre, ruta: '', gradosAnio: [], completas: 0, total: 0, porArea: [], ultimoCambio: '',
+      _completas: {}, seguimiento: '', seguimientoActualizado: ''
     };
+  });
+  const perfiles = leerPerfiles_().filas;
+  Object.keys(progreso).forEach(k => {
+    const p = perfilDe_(perfiles, progreso[k].colegio);
+    progreso[k].ruta = p.ruta; progreso[k].gradosAnio = p.gradosAnio;
   });
   const { filas } = leerProgreso_();
   filas.forEach(r => {
     const item = progreso[String(r[1]).toLowerCase()];
     if (!item) return;
-    item.tareas[String(r[3])] = String(r[6]);
+    if (String(r[6]) === 'Completo') item._completas[[r[9], r[10], r[3]].join('|')] = true;
     const actualizado = r[8];
     if (actualizado instanceof Date && (!item._actualizado || actualizado.getTime() > item._actualizado.getTime())) {
       item._actualizado = actualizado;
-      item.ruta = String(r[2] || item.ruta);
+      if (!item.ruta) item.ruta = String(r[2] || '');
     }
   });
   const shSeguimiento = hoja_(HOJAS.SEGUIMIENTO, COL_SEGUIMIENTO);
@@ -344,14 +425,20 @@ function obtenerTableroAdministrador_() {
       item.seguimientoActualizado = fechaHora_(r[2]);
     });
   }
+  // Avance = tareas completas sobre (áreas × grados del año × tareas de la ruta)
   const colegios = Object.keys(progreso).map(k => {
     const item = progreso[k];
     const rutaKey = RUTAS[item.ruta];
-    const tareas = rutaKey ? TAREAS[rutaKey] : {};
-    item.total = Object.keys(tareas).length;
-    item.completas = Object.keys(tareas).filter(id => item.tareas[id] === 'Completo').length;
+    const ids = rutaKey ? Object.keys(TAREAS[rutaKey]) : [];
+    item.porArea = AREAS.map(area => {
+      let completas = 0;
+      item.gradosAnio.forEach(g => ids.forEach(id => { if (item._completas[[area, g, id].join('|')]) completas++; }));
+      return { area, completas, total: item.gradosAnio.length * ids.length };
+    });
+    item.total = item.porArea.reduce((s, a) => s + a.total, 0);
+    item.completas = item.porArea.reduce((s, a) => s + a.completas, 0);
     item.ultimoCambio = fechaHora_(item._actualizado);
-    delete item.tareas;
+    delete item._completas;
     delete item._actualizado;
     return item;
   });
@@ -399,6 +486,7 @@ function reiniciarProgresoColegio_(d) {
     const historial = borrarFilasColegio_(HOJAS.HISTORIAL, COL_HISTORIAL, 2, colegio);
     const reportes = borrarFilasColegio_(HOJAS.REPORTES, COL_REPORTES, 2, colegio);
     const seguimiento = borrarFilasColegio_(HOJAS.SEGUIMIENTO, COL_SEGUIMIENTO, 1, colegio);
+    borrarFilasColegio_(HOJAS.PERFIL, COL_PERFIL, 1, colegio);
     return { colegio, progreso, historial, reportes, seguimiento, pdfsConservados: true };
   } finally {
     lock.releaseLock();
@@ -476,7 +564,7 @@ function configurar() {
     props.setProperty('PDF_FOLDER_ID', carpeta.id);
   }
   hoja_(HOJAS.PROGRESO, COL_PROGRESO); hoja_(HOJAS.HISTORIAL, COL_HISTORIAL); hoja_(HOJAS.REPORTES, COL_REPORTES);
-  hoja_(HOJAS.PDFS, COL_PDFS); hoja_(HOJAS.SEGUIMIENTO, COL_SEGUIMIENTO);
+  hoja_(HOJAS.PDFS, COL_PDFS); hoja_(HOJAS.SEGUIMIENTO, COL_SEGUIMIENTO); hoja_(HOJAS.PERFIL, COL_PERFIL);
   prepararHojaClaves_();
   console.log('Configuración completada. Use la hoja "Claves" para definir sus claves y el menú Anexo 1 para guardarlas de forma protegida.');
 }
