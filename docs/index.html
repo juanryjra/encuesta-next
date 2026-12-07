@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=20261207b">
+<link rel="stylesheet" href="styles.css?v=20261207c">
 </head>
 <body>
 <section class="portal-shell" id="portal">
@@ -151,7 +151,7 @@
     <p>Ingrese la clave entregada por la coordinación para consultar y guardar el progreso de los colegios. Se recuerda solo mientras esta pestaña esté abierta.</p>
     <input type="password" id="keyInput" autocomplete="off" style="font:inherit;font-size:16px;border:1.5px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px">
     <div class="err" id="keyErr"></div>
-    <div class="row"><button type="button" id="keyCancel">Trabajar sin conexión</button><button type="button" class="primary" id="keyOk">Ingresar</button></div>
+    <div class="row"><button type="button" id="keyCancel">Volver al inicio</button><button type="button" class="primary" id="keyOk">Ingresar</button></div>
   </div>
 </div>
 <div class="modal" id="adminKeyModal" role="dialog" aria-modal="true" aria-labelledby="adminKeyTitle">
@@ -169,6 +169,13 @@
       <div class="row"><button type="button" id="adminRefresh">Actualizar</button><button type="button" id="adminClose">Cerrar sesión</button></div></div>
     <p class="admin-help">Los PDF archivados se guardan en una carpeta privada de Drive y solo se descargan desde esta vista autenticada.</p>
     <div id="adminContent"><span class="hint">Cargando…</span></div>
+  </div>
+</div>
+<div class="modal school-modal" id="schoolModal" role="dialog" aria-modal="true" aria-labelledby="schoolTitle">
+  <div class="box">
+    <div class="admin-top"><h4 id="schoolTitle">Hoja de vida del colegio</h4>
+      <div class="row"><button type="button" class="primary" id="schoolPdf">Descargar hoja de vida (PDF)</button><button type="button" id="schoolClose">Volver al panel</button></div></div>
+    <div id="schoolContent"><span class="hint">Cargando…</span></div>
   </div>
 </div>
 <div class="modal reset-modal" id="resetSchoolModal" role="dialog" aria-modal="true" aria-labelledby="resetSchoolTitle">
@@ -193,7 +200,7 @@
 <div class="toast" id="toast"></div>
 <div id="pdfStage" aria-hidden="true"></div>
 
-<script src="config.js?v=20261207b" defer></script>
-<script src="app.js?v=20261207b" defer></script>
+<script src="config.js?v=20261207c" defer></script>
+<script src="app.js?v=20261207c" defer></script>
 </body>
 </html>

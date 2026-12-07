@@ -351,3 +351,58 @@ footer.note{font-size:11.5px;color:var(--soft);text-align:center;margin-top:18px
 }
 #gradosAnio.fijo .grade input:disabled + span{cursor:not-allowed;opacity:.9}
 #gradosAnio.fijo .grade input:checked:disabled + span{background:var(--btn);color:#fff;border-color:transparent;opacity:.75}
+
+/* ===== Hoja de vida del colegio (Administrador) ===== */
+.school-modal .box{max-width:1100px;max-height:92vh;overflow:auto}
+.link-school{border:0;background:none;padding:0;min-height:0;font:inherit;font-weight:800;color:var(--purple-d);text-align:left;cursor:pointer;text-decoration:underline;text-decoration-color:rgba(144,72,164,.35);text-underline-offset:3px}
+.link-school:hover{color:var(--purple);border:0}
+.th-hint{font-weight:500;opacity:.75;font-size:10.5px}
+.hv h5{margin:22px 0 8px;font-size:13.5px;color:var(--navy);border-bottom:2px solid var(--purple);padding-bottom:4px}
+.hv-head{display:grid;grid-template-columns:1fr 1.3fr;gap:18px;align-items:start;border:1px solid var(--line);border-radius:var(--r);padding:16px 18px;background:linear-gradient(180deg,#FBF9FD,#fff)}
+.hv-name{font-size:19px;font-weight:800;color:var(--navy)}
+.hv-head dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0;font-size:12.5px}
+.hv-head dt{font-weight:700;color:var(--muted)}
+.hv-head dd{margin:0;font-weight:700;color:var(--navy)}
+.hv-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-top:12px}
+.hv-kpi{border:1px solid var(--line);border-radius:var(--r-s);padding:10px 12px;background:#fff}
+.hv-kpi b{display:block;font-size:20px;color:var(--purple-d)}
+.hv-kpi span{font-size:11.5px;color:var(--muted);font-weight:600}
+.hv-areas{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.hv-area{border:1px solid var(--line);border-radius:var(--r-s);padding:10px 12px;background:#fff;overflow:auto}
+.hv-area-head{display:flex;justify-content:space-between;font-size:13px;color:var(--navy)}
+.hv-area-head span{font-weight:700;color:var(--muted);font-size:12px}
+.hv-bar{height:6px;border-radius:99px;background:var(--slate);margin:6px 0 8px;overflow:hidden}
+.hv-bar i{display:block;height:100%;background:var(--btn)}
+.hv-matrix{border-collapse:collapse;font-size:12px;width:100%}
+.hv-matrix th,.hv-matrix td{border:1px solid var(--line-2);text-align:center;padding:4px 6px;min-width:30px}
+.hv-matrix thead th{background:var(--navy);color:#fff;font-weight:700}
+.hv-matrix th.g{background:var(--lav);color:var(--purple-d);font-weight:800}
+.hv-matrix thead th.g{background:var(--navy);color:#fff}
+.hv-matrix td.ok{background:var(--ok-bg);color:var(--ok);font-weight:800}
+.hv-matrix td.warn{background:var(--warn-bg);color:var(--warn);font-weight:800}
+.hv-matrix td.none{color:#C9C3D9}
+.hv-legend{list-style:none;padding:0;margin:10px 0 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 16px;font-size:12px}
+.hv-legend b{color:var(--purple-d);margin-right:4px}
+.hv-timeline{list-style:none;padding:0 0 0 14px;margin:0;border-left:3px solid var(--lav);display:grid;gap:10px}
+.hv-timeline li{position:relative;border:1px solid var(--line-2);border-radius:var(--r-s);padding:9px 12px;background:#fff;font-size:12.5px}
+.hv-timeline li::before{content:"";position:absolute;left:-22px;top:13px;width:11px;height:11px;border-radius:50%;background:var(--btn)}
+.hv-timeline .when{font-weight:800;color:var(--purple-d);font-size:12px}
+.hv-cols{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.hv textarea{width:100%;min-height:90px;font:inherit;font-size:13px;border:1.5px solid var(--line);border-radius:var(--r-s);padding:8px 10px}
+.hv-note-row{display:flex;justify-content:space-between;align-items:center;margin-top:6px;gap:10px}
+.hv-pdf-only{display:none}
+/* en el PDF de la hoja de vida */
+.hv-print .no-pdf{display:none}
+.hv-print .hv-pdf-only{display:block;font-size:12px}
+.hv-print .hv-kpis{grid-template-columns:repeat(5,1fr)}
+@media(max-width:760px){
+  .hv-head,.hv-cols,.hv-areas,.hv-legend{grid-template-columns:1fr}
+  .hv-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .school-modal .box{max-height:calc(100dvh - 32px)}
+}
+.hv-print{width:740px;box-sizing:border-box}
+.hv-print .hv-head{grid-template-columns:1fr 1.3fr}
+.hv-print .hv-areas{grid-template-columns:1fr 1fr}
+.hv-print .hv-legend{grid-template-columns:1fr 1fr}
+.hv-print .hv-area{overflow:visible}
+.hv-print h5{page-break-after:avoid;break-after:avoid}

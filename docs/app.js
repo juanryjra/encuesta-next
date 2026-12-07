@@ -96,19 +96,20 @@ const API = (() => {
     if (!r.ok) throw new Error("HTTP " + r.status);
     return r.json();
   }
-  async function call(action, data, attempt = 0){
-    if (offline) return local(action, data);
+  /* Sin modo "sin conexión": siempre se exige la clave de Coach. Cancelar vuelve al inicio. */
+  const cancelado = () => { if (typeof returnToPortal === "function") returnToPortal(); return Object.assign(new Error("Ingrese la clave de Coach para continuar."), { cancel:true }); };
+  async function call(action, data){
+    if (offline) return local(action, data);       // solo si config.js no tiene la URL del API (pruebas locales)
     let key = getKey();
-    if (!key){ key = await askKey(); if (!key){ goOffline(); return local(action, data); } setKey(key); }
+    if (!key){ key = await askKey(); if (!key) throw cancelado(); setKey(key); }
     let res;
     try{ res = await raw(action, key, data); }
-    catch(e){ throw new Error("No fue posible conectar con la hoja de colegios. Revise su conexión."); }
+    catch(e){ throw new Error("No fue posible conectar con la hoja de colegios. Revise su conexión a internet e intente de nuevo."); }
     if (res && res.error === "AUTH"){
       setKey("");
-      if (attempt > 3){ goOffline(); return local(action, data); }
       const k = await askKey("Clave incorrecta. Intente de nuevo.");
-      if (!k){ goOffline(); return local(action, data); }
-      setKey(k); return call(action, data, attempt + 1);
+      if (!k) throw cancelado();
+      setKey(k); return call(action, data);
     }
     if (res && res.error === "LOCKED") throw new Error("Demasiados intentos fallidos. Espere unos minutos.");
     if (res && res.code === "RESET_REQUIRED") throw new Error("RESET_REQUIRED");
@@ -125,7 +126,6 @@ const API = (() => {
     if (!res || res.error) throw new Error(res && res.error ? res.error : "Respuesta inválida del servidor");
     return res.data;
   }
-  function goOffline(){ offline = true; paintConn(); toast("Trabajando sin conexión: el progreso se guarda solo en este dispositivo."); }
   /* --- modo local: progreso en este dispositivo --- */
   function local(action, data){
     const all = store.get(LOCAL_PROGRESS_KEY) || {};
@@ -185,7 +185,16 @@ const ordenGrados = lista => CONFIG.grados.filter(g => lista.includes(g));
 const rutaKey = () => !S.ruta ? null : (S.ruta === CONFIG.rutaConMallas ? "con" : "sin");
 const tareasRuta = () => rutaKey() ? CONFIG.tareas[rutaKey()] : [];
 const todasTareas = [...CONFIG.tareas.con, ...CONFIG.tareas.sin];
-const nombreTarea = id => (todasTareas.find(t => t.id === id)?.t || id).replace(/^•\s*/, "").replace(/:$/, "");
+/* Nombres cortos de las tareas (iguales a los de la hoja "Progreso") */
+const NOMBRES_TAREA = {
+  c1:"Tarea 1. Revisar referentes curriculares", c2:"Tarea 2. Mantener eje temático y completar contenidos programáticos",
+  c3:"Tarea 3. Seleccionar objetivos de aprendizaje", c4:"Tarea 4. Seleccionar evidencias de aprendizaje",
+  c5:"Tarea 5. Organizar la evaluación", c6:"Tarea 6. Metodologías y estrategias didácticas",
+  s1:"Tarea 1. Reconocimiento de estructura Compartir", s2:"Tarea 2. Verificación y adición de contenidos programáticos",
+  s3:"Tarea 3. Análisis de evidencias sugeridas", s4:"Tarea 4. Construcción y adición de instrumentos para evidencias",
+  s5:"Tarea 5. Estrategias didácticas clave"
+};
+const nombreTarea = id => NOMBRES_TAREA[id] || (todasTareas.find(t => t.id === id)?.t || id).replace(/^•\s*/, "").replace(/:$/, "");
 const tState = id => (S.tareas[id] ||= { hecha:false, estado:"" });
 const ownerOf = t => S.owner[t.id] ?? t.sesion;
 const sessionActive = i => i < 3 ? !!S.sesiones[i] : !!S.cont[i - 3];
@@ -251,7 +260,7 @@ function onRutaChange(){
 async function renderColegio(){
   const box = $("#colegioBox"); box.innerHTML = "";
   let list = [];
-  try{ list = await API.call("colegios"); }catch(e){ toast(e.message); }
+  try{ list = await API.call("colegios"); }catch(e){ toast(e.message); if (e.cancel) return; }
   API.paintConn();
   let ctrl;
   if (API.isOnline()){
@@ -784,7 +793,7 @@ function renderAdminDashboard(data){
       `<button type="button" data-download-pdf="${esc(pdf.id)}">${esc(fmtDate(pdf.fecha))} · ${esc(pdf.nombre)}</button>`
     ).join("") : '<span class="hint">Aún no hay PDF archivados.</span>';
     return `<tr data-school="${esc(s.colegio)}">
-      <td><strong>${esc(s.colegio)}</strong><br><span class="hint">${esc(s.ruta || "Sin ruta registrada")}</span><br><span class="hint">Grados del año: ${esc((s.gradosAnio || []).join(", ") || "—")}</span></td>
+      <td><button type="button" class="link-school" data-open-school="${esc(s.colegio)}" title="Ver hoja de vida">${esc(s.colegio)} ›</button><br><span class="hint">${esc(s.ruta || "Sin ruta registrada")}</span><br><span class="hint">Grados del año: ${esc((s.gradosAnio || []).join(", ") || "—")}</span></td>
       <td class="admin-progress">${s.total ? `${s.completas}/${s.total} tareas×grado completas<br><progress max="100" value="${pct}"></progress> ${pct}%
         <div class="admin-areas">${(s.porArea || []).map(a => `<span>${esc(a.area)}: <b>${a.completas}/${a.total}</b></span>`).join("")}</div>` : "Sin avance registrado"}<br><span class="hint">Último cambio: ${esc(fmtDate(s.ultimoCambio)) || "—"}</span></td>
       <td><textarea aria-label="Seguimiento de ${esc(s.colegio)}" placeholder="Nota de seguimiento">${esc(s.seguimiento)}</textarea><br><span class="hint">Actualizado: ${esc(fmtDate(s.seguimientoActualizado)) || "—"}</span><br><button type="button" data-save-followup="${esc(s.colegio)}">Guardar nota</button></td>
@@ -793,7 +802,7 @@ function renderAdminDashboard(data){
     </tr>`;
   }).join("");
   $("#adminContent").innerHTML = rows ? `<div class="admin-table-wrap"><table class="admin-table">
-    <thead><tr><th>Colegio</th><th>Avance</th><th>Seguimiento del administrador</th><th>PDF archivados</th><th>Reinicio</th></tr></thead>
+    <thead><tr><th>Colegio <span class="th-hint">(clic para ver su hoja de vida)</span></th><th>Avance</th><th>Seguimiento del administrador</th><th>PDF archivados</th><th>Reinicio</th></tr></thead>
     <tbody>${rows}</tbody></table></div>` : '<p class="hint">No hay colegios activos en la hoja "Colegios".</p>';
 }
 let pendingResetSchool = "";
@@ -879,6 +888,8 @@ function enterCoachMode(){
 }
 function returnToPortal(){
   setAdminKey(""); API.clearKey();
+  appInitialized = false;            // al volver a entrar se pide de nuevo la clave y se recarga la lista de colegios
+  $("#keyModal").classList.remove("show");
   $("#adminModal").classList.remove("show"); $("#adminKeyModal").classList.remove("show");
   $("#app").hidden = true; $("#portal").hidden = false;
   window.scrollTo(0, 0);
@@ -900,6 +911,8 @@ $("#resetSchoolConfirm").addEventListener("keydown", e => {
   if (e.key === "Enter" && !$("#resetSchoolSubmit").disabled) submitResetSchool();
 });
 $("#adminContent").addEventListener("click", async e => {
+  const open = e.target.closest("[data-open-school]");
+  if (open){ openHojaVida(open.dataset.openSchool); return; }
   const reset = e.target.closest("[data-reset-school]");
   if (reset){ showResetSchool(reset.dataset.resetSchool); return; }
   const download = e.target.closest("[data-download-pdf]");
@@ -914,6 +927,130 @@ $("#adminContent").addEventListener("click", async e => {
     await refreshAdminDashboard();
   }catch(err){ toast(err.message, 5000); }
   finally{ saveButton.disabled = false; }
+});
+
+/* =====================================================================
+   HOJA DE VIDA DEL COLEGIO (panel Administrador)
+   ===================================================================== */
+let HV = null;   // datos del colegio abierto
+const tareasDeRuta = ruta => CONFIG.tareas[ruta === CONFIG.rutaConMallas ? "con" : "sin"] || [];
+const etiquetaTarea = (t, i) => `T${i + 1}`;
+function hvResumen(d){
+  const tareas = d.ruta ? tareasDeRuta(d.ruta) : [];
+  const reg = {}; (d.registros || []).forEach(r => { reg[`${r.area}|${r.grado}|${r.id}`] = r; });
+  const porArea = CONFIG.areas.map(area => {
+    let completas = 0, incompletas = 0;
+    d.gradosAnio.forEach(g => tareas.forEach(t => { const r = reg[`${area}|${g}|${t.id}`]; if (r?.estado === "Completo") completas++; else if (r?.estado === "Incompleto") incompletas++; }));
+    return { area, completas, incompletas, total: d.gradosAnio.length * tareas.length };
+  });
+  const total = porArea.reduce((a, x) => a + x.total, 0), completas = porArea.reduce((a, x) => a + x.completas, 0);
+  const fechas = (d.reportes || []).map(r => r.fecha).filter(Boolean).sort();
+  return { tareas, reg, porArea, total, completas, pct: total ? Math.round(completas / total * 100) : 0,
+    actas: (d.reportes || []).length, docentes: (d.reportes || []).reduce((a, r) => a + (r.participantes || 0), 0),
+    primera: fechas[0] || "", ultima: fechas[fechas.length - 1] || "" };
+}
+function hvMatriz(d, R, pdf = false){
+  if (!R.tareas.length || !d.gradosAnio.length) return `<p class="hint">El colegio aún no tiene ruta metodológica o grados del año configurados.</p>`;
+  return R.porArea.map(a => {
+    const head = R.tareas.map((t, i) => `<th title="${esc(nombreTarea(t.id))}">${etiquetaTarea(t, i)}</th>`).join("");
+    const rows = d.gradosAnio.map(g => `<tr><th class="g">${esc(g)}</th>${R.tareas.map(t => {
+      const r = R.reg[`${a.area}|${g}|${t.id}`];
+      const cls = r?.estado === "Completo" ? "ok" : r?.estado === "Incompleto" ? "warn" : "none";
+      const sym = r?.estado === "Completo" ? "✔" : r?.estado === "Incompleto" ? "!" : "·";
+      return `<td class="${cls}" title="${r ? esc(estadoTxt(r.estado) + " · " + fmtDate(r.fecha)) : "Sin aplicar"}">${sym}</td>`;
+    }).join("")}</tr>`).join("");
+    const pct = a.total ? Math.round(a.completas / a.total * 100) : 0;
+    return `<div class="hv-area avoid"><div class="hv-area-head"><b>${esc(a.area)}</b><span>${a.completas}/${a.total} · ${pct}%</span></div>
+      <div class="hv-bar"><i style="width:${pct}%"></i></div>
+      <table class="hv-matrix"><thead><tr><th class="g">Grado</th>${head}</tr></thead><tbody>${rows}</tbody></table></div>`;
+  }).join("");
+}
+function hvHTML(d){
+  const R = hvResumen(d);
+  const kpi = (n, l) => `<div class="hv-kpi"><b>${n}</b><span>${l}</span></div>`;
+  const leyenda = R.tareas.map((t, i) => `<li><b>${etiquetaTarea(t, i)}</b> ${esc(nombreTarea(t.id).replace(/^Tarea \d+\.\s*/, ""))} <span class="hint">(Sesión ${t.sesion + 1})</span></li>`).join("");
+  const actas = (d.reportes || []).slice().sort((a, b) => (b.fecha || "").localeCompare(a.fecha || ""));
+  const timeline = actas.length ? actas.map(r => `<li class="avoid"><div class="when">${esc(fmtDate(r.fecha) || "Sin fecha")}${r.duracion ? " · " + esc(r.duracion) : ""}</div>
+      <div><b>${esc(r.sesiones || "Sesión")}</b></div>
+      <div class="hint">${esc(r.areas || "—")}</div>
+      <div class="hint">${r.participantes} participante(s) · Avance de la ruta en esas áreas y grados: ${esc(r.completas || "—")} tareas${r.sugerencia === "Sí" ? " · Sugerencia aplicada" : ""}</div></li>`).join("")
+    : `<p class="hint">Aún no hay actas registradas.</p>`;
+  const pdfs = (d.pdfs || []).length ? d.pdfs.map(p => `<button type="button" data-download-pdf="${esc(p.id)}">${esc(fmtDate(p.fechaSesion || p.fecha))} · ${esc(p.nombre)}</button>`).join("")
+    : `<span class="hint">Aún no hay PDF archivados.</span>`;
+  return `<div class="hv">
+    <div class="hv-head">
+      <div><div class="hv-name">${esc(d.colegio)}</div><div class="hint">${esc(d.municipio || "Municipio no registrado")}</div></div>
+      <dl><dt>Ruta metodológica</dt><dd>${esc(d.ruta || "—")}</dd>
+          <dt>Grados del año</dt><dd>${esc(d.gradosAnio.join(", ") || "—")}</dd>
+          <dt>Primera acta</dt><dd>${esc(fmtDate(R.primera) || "—")}</dd>
+          <dt>Última acta</dt><dd>${esc(fmtDate(R.ultima) || "—")}</dd></dl>
+    </div>
+    <div class="hv-kpis">${kpi(R.pct + "%", "Avance total")}${kpi(R.completas + "/" + R.total, "Tareas × grado completas")}${kpi(R.actas, "Actas registradas")}${kpi(R.docentes, "Participaciones docentes")}${kpi((d.pdfs || []).length, "PDF archivados")}</div>
+    <h5>Avance por área, grado y tarea</h5>
+    <p class="hint">✔ completa · ! incompleta · · sin aplicar. Pase el cursor sobre una casilla para ver la fecha.</p>
+    <div class="hv-areas">${hvMatriz(d, R)}</div>
+    ${leyenda ? `<ul class="hv-legend">${leyenda}</ul>` : ""}
+    <h5>Línea de tiempo de actas</h5>
+    <ul class="hv-timeline">${timeline}</ul>
+    <div class="hv-cols no-pdf">
+      <div><h5>PDF archivados</h5><div class="admin-pdfs">${pdfs}</div></div>
+      <div><h5>Seguimiento del administrador</h5>
+        <textarea id="hvNota" placeholder="Nota de seguimiento">${esc(d.seguimiento)}</textarea>
+        <div class="hv-note-row"><span class="hint">Actualizado: ${esc(fmtDate(d.seguimientoActualizado)) || "—"}</span><button type="button" id="hvGuardarNota">Guardar nota</button></div></div>
+    </div>
+    <div class="hv-pdf-only"><h5>Seguimiento del administrador</h5><p>${esc(d.seguimiento || "Sin nota de seguimiento.")}</p></div>
+  </div>`;
+}
+async function openHojaVida(colegio){
+  const m = $("#schoolModal");
+  $("#schoolTitle").textContent = "Hoja de vida · " + colegio;
+  $("#schoolContent").innerHTML = '<span class="hint">Cargando la hoja de vida…</span>';
+  m.classList.add("show"); m.querySelector(".box").scrollTop = 0;
+  try{
+    HV = await API.callAdmin("adminColegio", { colegio }, getAdminKey());
+    HV.gradosAnio = HV.gradosAnio || [];
+    $("#schoolContent").innerHTML = hvHTML(HV);
+  }catch(e){ $("#schoolContent").textContent = e.message; }
+}
+$("#schoolClose").addEventListener("click", () => { $("#schoolModal").classList.remove("show"); HV = null; });
+$("#schoolContent").addEventListener("click", async e => {
+  const dl = e.target.closest("[data-download-pdf]");
+  if (dl){ await downloadAdminPdf(dl.dataset.downloadPdf); return; }
+  if (e.target.id === "hvGuardarNota" && HV){
+    const b = e.target; b.disabled = true;
+    try{
+      await API.callAdmin("guardarSeguimiento", { colegio:HV.colegio, nota:$("#hvNota").value }, getAdminKey());
+      toast("Nota de seguimiento guardada."); await openHojaVida(HV.colegio); refreshAdminDashboard();
+    }catch(err){ toast(err.message, 5000); } finally { b.disabled = false; }
+  }
+});
+$("#schoolPdf").addEventListener("click", async () => {
+  if (!HV) return;
+  const btn = $("#schoolPdf"), label = btn.textContent; btn.disabled = true; btn.textContent = "Generando…";
+  const stage = $("#pdfStage");
+  try{
+    const C = { navy:"#010032", pur:"#9048A4", line:"#DCD3E8" };
+    stage.innerHTML = `<div class="hv-print" style="font-family:Montserrat,Arial,sans-serif;color:#1D1B3A;padding:4px 6px">
+      <div style="display:flex;align-items:center;gap:18px;padding-bottom:10px"><img src="${CONFIG.logo}" style="height:42px">
+        <div style="border-left:1px solid ${C.line};padding-left:16px"><div style="font-size:9px;font-weight:800;letter-spacing:2px;color:${C.pur}">COMPARTIR NEXT</div>
+        <div style="font-size:13.5px;font-weight:800;color:${C.navy}">HOJA DE VIDA DEL COLEGIO</div></div>
+        <div style="margin-left:auto;font-size:9.5px;color:#6B6888">Generada el ${esc(fmtDate(new Date().toISOString()))}</div></div>
+      <div style="height:4px;background:linear-gradient(90deg,#9048A4,#D45FAD,#FF7ABC,#FDBF94,#00CFE6);margin-bottom:12px"></div>
+      ${hvHTML(HV)}</div>`;
+    stage.classList.add("busy");
+    await loadScript(CONFIG.pdfLib);
+    const file = `Hoja_de_vida_${HV.colegio.replace(/[^\wÁÉÍÓÚÑáéíóúñ ]/g, "").trim().replace(/\s+/g, "_")}.pdf`;
+    const blob = await html2pdf().set({
+      margin:[10, 10, 12, 10], filename:file, image:{ type:"jpeg", quality:.95 },
+      html2canvas:{ scale:2, useCORS:true, backgroundColor:"#ffffff", windowWidth:740, scrollX:0, scrollY:0, x:0, y:0 },
+      jsPDF:{ unit:"mm", format:"letter", orientation:"portrait" },
+      pagebreak:{ mode:["css", "legacy"], avoid:[".avoid", "tr"] }
+    }).from(stage.firstElementChild).outputPdf("blob");
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a"); a.href = url; a.download = file; a.target = "_blank"; a.rel = "noopener"; document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }catch(e){ toast("No se pudo generar el PDF: " + e.message, 5000); }
+  finally{ stage.innerHTML = ""; stage.classList.remove("busy"); btn.disabled = false; btn.textContent = label; }
 });
 
 /* =====================================================================
