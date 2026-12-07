@@ -48,36 +48,44 @@
       <span>Limpiar<span class="txt-long"> formulario</span></span></button>
     <button type="button" class="primary" id="btnPdf">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14"/></svg>
-      <span>Generar PDF</span></button>
+      <span>Generar y guardar PDF</span></button>
     <button type="button" class="home-button" id="backToPortal">Inicio</button>
   </div>
 
   <main>
     <!-- ================= ENCABEZADO ================= -->
     <div class="grid-head">
-      <label class="lbl" for="colegio">Institución Educativa:</label>
+      <label class="lbl" for="colegio">Institución Educativa:<i class="req">*</i></label>
       <div class="val" id="colegioBox"></div>
-      <label class="lbl" for="coach">Coach Académico Santillana:</label>
+      <label class="lbl" for="coach">Coach Académico Santillana:<i class="req">*</i></label>
       <div class="val"><input type="text" id="coach" data-k="coach" autocomplete="off"></div>
-      <label class="lbl" for="directivo">Directivo / Coordinador acompañante:</label>
+      <label class="lbl" for="directivo">Directivo / Coordinador acompañante:<i class="req">*</i></label>
       <div class="val"><input type="text" id="directivo" data-k="directivo" autocomplete="off"></div>
-      <label class="lbl" for="ruta">Ruta metodológica aplicada:</label>
+      <label class="lbl" for="ruta">Ruta metodológica aplicada:<i class="req">*</i></label>
       <div class="val">
         <select id="ruta" data-k="ruta" style="min-width:260px"><option value="">Seleccione…</option></select>
         <span class="hint" id="rutaHint"></span>
       </div>
-      <div class="lbl">Fechas y duración:</div>
+      <div class="lbl" id="gradosAnioLbl">Grados a intervenir en el año escolar:<i class="req">*</i></div>
+      <div class="val">
+        <div class="grades" id="gradosAnio" role="group" aria-labelledby="gradosAnioLbl"></div>
+        <span class="hint" id="gradosAnioHint">Estos grados son los que aparecerán en la parte 1 para cada área.</span>
+      </div>
+      <div class="lbl">Fechas y duración:<i class="req">*</i></div>
       <div class="val">
         <label class="field-inline"><span class="mini">Fecha</span><input type="date" id="fecha" data-k="fecha"></label>
         <label class="field-inline"><span class="mini">Duración</span><select id="duracion" data-k="duracion"><option value="">Seleccione…</option></select></label>
       </div>
     </div>
 
+    <p class="req-note"><i class="req">*</i> Campos obligatorios. También se requiere al menos un área con sus grados y una sesión trabajada.</p>
+    <div class="missing-box" id="missingBox" hidden></div>
+
     <section class="history" id="history" hidden></section>
 
     <!-- ================= 1. ÁREAS ================= -->
     <h2>1. Participación por Áreas Básicas y Seguimiento Directivo</h2>
-    <div class="area-head"><span></span><span>Área Básica</span><span>Grados trabajados</span><span>N.° Docentes</span></div>
+    <div class="area-head"><span></span><span>Área Básica</span><span>Grados trabajados en esta sesión</span><span>N.° Docentes</span></div>
     <div id="areas"></div>
     <div class="total">Total participantes <b id="totalPart">0</b></div>
 
@@ -125,19 +133,10 @@
         <div class="pad-wrap" data-pad="coach"><span class="x">✕</span><div class="guide"></div><div class="ph">Firme sobre la línea punteada con el dedo, lápiz o mouse</div><canvas></canvas></div>
         <div class="pad-actions"><span class="hint" data-pad-state="coach"></span><button type="button" data-clear="coach">Borrar firma</button></div>
       </div>
-      <div class="firma">
-        <header>Firma Coordinación Académica / Directivas</header>
-        <div class="fields">
-          <label for="firmaDirNombre">Nombre:</label><input type="text" id="firmaDirNombre" data-k="firmaDirNombre" autocomplete="off">
-          <label for="firmaDirCargo">Cargo:</label><div class="cargo-field">
-            <select id="firmaDirCargo" data-k="firmaDirCargo">
-              <option value="">Seleccione un cargo</option><option>Rector(a)</option><option>Director(a)</option><option>Coordinador(a) académico(a)</option><option>Coordinador(a)</option><option>Otro</option>
-            </select>
-            <input type="text" id="firmaDirCargoOtro" data-k="firmaDirCargoOtro" autocomplete="off" placeholder="Especifique el cargo" hidden>
-          </div>
-        </div>
-        <div class="pad-wrap" data-pad="dir"><span class="x">✕</span><div class="guide"></div><div class="ph">Firme sobre la línea punteada con el dedo, lápiz o mouse</div><canvas></canvas></div>
-        <div class="pad-actions"><span class="hint" data-pad-state="dir"></span><button type="button" data-clear="dir">Borrar firma</button></div>
+      <div class="firma firma-part">
+        <header>Firma de participantes</header>
+        <p class="hint part-hint">Cada docente que asistió firma frente a su nombre. Los nombres se toman del registro de participantes de la parte 1.</p>
+        <div id="partSigs"></div>
       </div>
     </div>
     <footer class="note">Compartir NEXT · Santillana</footer>

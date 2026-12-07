@@ -129,18 +129,20 @@ const API = (() => {
   /* --- modo local: progreso en este dispositivo --- */
   function local(action, data){
     const all = store.get(LOCAL_PROGRESS_KEY) || {};
-    if (action === "colegios") return Object.keys(all).sort((a,b) => a.localeCompare(b, "es"));
-    if (action === "progreso") return all[norm(data.colegio).toLowerCase()]?.data || { ruta:"", tareas:{} };
+    const vacio = () => ({ ruta:"", gradosAnio:[], registros:[] });
+    if (action === "colegios") return Object.values(all).map(x => x.nombre).sort((a,b) => a.localeCompare(b, "es"));
+    if (action === "progreso"){ const d = all[norm(data.colegio).toLowerCase()]?.data; return d && Array.isArray(d.registros) ? d : vacio(); }
     if (action === "guardar"){
       const k = norm(data.colegio).toLowerCase();
-      const cur = all[k]?.data || { ruta:"", tareas:{} };
-      const now = new Date().toISOString();
-      data.tareas.forEach(t => {
-        const prev = cur.tareas[t.id];
-        if (prev && prev.estado === "Completo") return;            // las completas no se modifican
-        cur.tareas[t.id] = { estado:t.estado, fecha:data.fecha || now.slice(0,10), sesion:t.sesion, actualizado:now, ruta:data.ruta };
-      });
+      const cur = all[k]?.data && Array.isArray(all[k].data.registros) ? all[k].data : vacio();
+      data.tareas.forEach(t => data.trabajo.forEach(({ area, grados }) => grados.forEach(grado => {
+        const prev = cur.registros.find(r => r.id === t.id && r.area === area && r.grado === grado);
+        if (prev && prev.estado === "Completo") return;             // las completas no se modifican
+        const reg = { area, grado, id:t.id, estado:t.estado, sesion:t.sesion, fecha:data.fecha };
+        if (prev) Object.assign(prev, reg); else cur.registros.push(reg);
+      })));
       cur.ruta = data.ruta;
+      if (data.gradosAnio.length) cur.gradosAnio = data.gradosAnio;
       all[k] = { nombre: norm(data.colegio), data: cur };
       store.set(LOCAL_PROGRESS_KEY, all);
       return cur;
@@ -159,33 +161,63 @@ const API = (() => {
    ===================================================================== */
 const blank = () => ({
   colegio:"", coach:"", directivo:"", ruta:"", fecha:"", duracion:"", resetAt:"",
+  gradosAnio: [],        // grados a intervenir en el año escolar (perfil del colegio)
   areas: CONFIG.areas.map(() => ({ sel:false, grados:[], docentes:"" })),
   participantes: [],
   sesiones: [false, false, false],
   cont: [],              // sesiones de continuidad: [{tareas:[{id, from}]}]
   owner: {},             // id tarea -> índice de sesión donde se trabaja (0-2 base, 3+ continuidad)
-  tareas: {},            // id -> {hecha, estado}
-  hist: {},              // progreso del colegio: id -> {estado, fecha, sesion}
-  lockedAtLoad: [],
+  tareas: {},            // id -> {hecha, estado}  (lo marcado en ESTA sesión)
+  registros: [],         // progreso del colegio: [{area, grado, id, estado, sesion, fecha}]
   sugerencia:false,
-  firmaCoachNombre:"", firmaCoachCargo:"Coach Académico", firmaDirNombre:"", firmaDirCargo:"", firmaDirCargoOtro:"",
-  firmaCoachAuto:true,
-  firmas: { coach:[], dir:[] }
+  firmaCoachNombre:"", firmaCoachCargo:"Coach Académico", firmaCoachAuto:true,
+  firmas: { coach:[] }   // trazos de firma: coach y p0, p1… (participantes)
 });
 let S = Object.assign(blank(), store.get(DRAFT_KEY) || {});
-const CARGOS_DIRECTIVO = ["", "Rector(a)", "Director(a)", "Coordinador(a) académico(a)", "Coordinador(a)", "Otro"];
-if (S.firmaDirCargo && CARGOS_DIRECTIVO.indexOf(S.firmaDirCargo) < 0){ S.firmaDirCargoOtro = S.firmaDirCargo; S.firmaDirCargo = "Otro"; }
+if (!Array.isArray(S.registros)) S.registros = [];
+if (!Array.isArray(S.gradosAnio)) S.gradosAnio = [];
 let saveTimer;
 function save(){ clearTimeout(saveTimer); saveTimer = setTimeout(() => store.set(DRAFT_KEY, S), 250); }
 
+const ordenGrados = lista => CONFIG.grados.filter(g => lista.includes(g));
 const rutaKey = () => !S.ruta ? null : (S.ruta === CONFIG.rutaConMallas ? "con" : "sin");
 const tareasRuta = () => rutaKey() ? CONFIG.tareas[rutaKey()] : [];
+const todasTareas = [...CONFIG.tareas.con, ...CONFIG.tareas.sin];
+const nombreTarea = id => (todasTareas.find(t => t.id === id)?.t || id).replace(/^•\s*/, "").replace(/:$/, "");
 const tState = id => (S.tareas[id] ||= { hecha:false, estado:"" });
 const ownerOf = t => S.owner[t.id] ?? t.sesion;
-const isLocked = t => S.hist[t.id]?.estado === "Completo";
-const isComplete = t => isLocked(t) || (tState(t.id).hecha && tState(t.id).estado === "Completo");
 const sessionActive = i => i < 3 ? !!S.sesiones[i] : !!S.cont[i - 3];
 const sessionName = i => i < 3 ? `Sesión ${i + 1}` : `Sesión ${i + 1} · Continuidad`;
+
+/* ---- Progreso por área + grado ---- */
+let REG = {};
+function setRegistros(list){
+  S.registros = Array.isArray(list) ? list : [];
+  REG = {}; S.registros.forEach(r => { REG[`${r.area}|${r.grado}|${r.id}`] = r; });
+}
+setRegistros(S.registros);
+/** Áreas y grados trabajados en esta sesión: [{area, grado}] */
+const combos = () => CONFIG.areas.flatMap((area, i) => S.areas[i].sel ? ordenGrados(S.areas[i].grados).map(grado => ({ area, grado })) : []);
+const regDe = (id, c) => REG[`${c.area}|${c.grado}|${id}`];
+const combosCon = (id, estado) => combos().filter(c => regDe(id, c)?.estado === estado);
+/** Bloqueada solo si ya está completa para TODAS las áreas y grados de esta sesión. */
+const isLocked = t => { const cs = combos(); return cs.length > 0 && cs.every(c => regDe(t.id, c)?.estado === "Completo"); };
+const isComplete = t => isLocked(t) || (tState(t.id).hecha && tState(t.id).estado === "Completo");
+/** "Matemáticas (1°, 2°); Ciencias Sociales (6°)" */
+function fmtCombos(list){
+  const por = {}; list.forEach(c => (por[c.area] ||= []).push(c.grado));
+  return Object.keys(por).map(a => `${a} (${ordenGrados(por[a]).join(", ")})`).join("; ");
+}
+const comboSig = () => JSON.stringify(combos());
+/** Después de guardar, si se cambian las áreas o grados, las marcas de la parte 2 empiezan de cero
+    (lo ya guardado queda en el historial y bloquea lo que corresponda). */
+function onCombosChange(){
+  if (S.comboGuardado && S.comboGuardado !== comboSig()){
+    S.tareas = {}; S.cont = []; S.owner = {}; S.sugerencia = false; S.comboGuardado = "";
+    toast("Nuevas áreas o grados: marque las tareas que se trabajan con este grupo.");
+  }
+}
+const ultimaFecha = (id, list) => list.map(c => regDe(id, c)?.fecha || "").sort().pop() || "";
 
 /* =====================================================================
    ENCABEZADO
@@ -202,12 +234,10 @@ function bindFields(){
       S[k] = inp.value;
       if (k === "firmaCoachNombre") S.firmaCoachAuto = inp.value === "";
       if (k === "coach" && S.firmaCoachAuto){ S.firmaCoachNombre = inp.value; $("#firmaCoachNombre").value = inp.value; }
-      if (k === "firmaDirCargo") $("#firmaDirCargoOtro").hidden = inp.value !== "Otro";
       if (k === "ruta") onRutaChange();
       refresh(); save();
     });
   });
-  $("#firmaDirCargoOtro").hidden = S.firmaDirCargo !== "Otro";
 }
 function onRutaChange(){
   // al cambiar de ruta se reinicia la parte 2 (las tareas son distintas)
@@ -242,12 +272,14 @@ async function renderColegio(){
 async function changeColegio(name){
   if (name === S.colegio) return;
   S.colegio = name;
-  // el progreso pertenece al colegio: se reinicia la parte 2 y se carga su historial
-  Object.assign(S, { cont:[], owner:{}, tareas:{}, hist:{}, lockedAtLoad:[], sesiones:[false,false,false], sugerencia:false, resetAt:"" });
+  // el progreso pertenece al colegio: se reinicia la parte 2 y se cargan su perfil e historial
+  Object.assign(S, { ruta:"", gradosAnio:[], cont:[], owner:{}, tareas:{}, sesiones:[false,false,false], sugerencia:false, resetAt:"" });
+  $("#ruta").value = "";
+  setRegistros([]);
   save(); await loadProgreso(true);
 }
-async function loadProgreso(adoptRuta){
-  if (!S.colegio){ S.hist = {}; S.resetAt = ""; renderAll(); return; }
+async function loadProgreso(adoptarPerfil){
+  if (!S.colegio){ setRegistros([]); S.resetAt = ""; renderAll(); return; }
   try{
     const p = await API.call("progreso", { colegio:S.colegio });
     const resetAt = String(p.resetAt || "");
@@ -257,42 +289,77 @@ async function loadProgreso(adoptRuta){
       toast("El progreso de este colegio fue reiniciado por el administrador.");
     }
     S.resetAt = resetAt;
-    S.hist = p.tareas || {};
-    S.lockedAtLoad = Object.keys(S.hist).filter(id => S.hist[id].estado === "Completo");
-    if (adoptRuta && p.ruta && !S.ruta){ S.ruta = p.ruta; $("#ruta").value = p.ruta; }
-    Object.keys(S.hist).forEach(id => { if (S.hist[id].estado === "Completo") S.tareas[id] = { hecha:true, estado:"Completo" }; });
+    setRegistros(p.registros);
+    // La primera vez el coach llena ruta y grados; después se cargan solos desde la hoja "Perfil".
+    if ((adoptarPerfil || !S.ruta) && p.ruta && !S.ruta){ S.ruta = p.ruta; $("#ruta").value = p.ruta; }
+    if ((adoptarPerfil || !S.gradosAnio.length) && Array.isArray(p.gradosAnio) && p.gradosAnio.length && !S.gradosAnio.length) setGradosAnio(p.gradosAnio);
   }catch(e){ toast(e.message); }
   save(); renderAll();
 }
 
-/* ---- Historial del colegio ---- */
+/* ---- Historial del colegio (por fecha, área y grados) ---- */
+function historialAgrupado(){
+  const grupos = {};
+  S.registros.forEach(r => {
+    const k = [r.fecha, r.area, r.id, r.estado].join("|");
+    (grupos[k] ||= { fecha:r.fecha, area:r.area, id:r.id, estado:r.estado, sesion:r.sesion, grados:[] }).grados.push(r.grado);
+  });
+  return Object.values(grupos).map(g => ({ ...g, grados: ordenGrados(g.grados) }))
+    .sort((a, b) => (a.fecha || "").localeCompare(b.fecha || "") || CONFIG.areas.indexOf(a.area) - CONFIG.areas.indexOf(b.area) || a.id.localeCompare(b.id));
+}
+const estadoTxt = e => e === "Completo" ? "Completada" : e === "Incompleto" ? "Incompleta" : "Pendiente";
+function avancePorArea(){
+  const ids = tareasRuta().map(t => t.id);
+  return CONFIG.areas.map(area => {
+    const total = S.gradosAnio.length * ids.length;
+    let completas = 0;
+    S.gradosAnio.forEach(g => ids.forEach(id => { if (REG[`${area}|${g}|${id}`]?.estado === "Completo") completas++; }));
+    return { area, completas, total };
+  });
+}
 function renderHistory(){
   const box = $("#history");
-  const ids = Object.keys(S.hist);
-  if (!S.colegio || !ids.length){ box.hidden = true; box.innerHTML = ""; return; }
+  if (!S.colegio || !S.registros.length){ box.hidden = true; box.innerHTML = ""; return; }
   box.hidden = false;
-  const all = [...CONFIG.tareas.con, ...CONFIG.tareas.sin];
-  const rk = rutaKey();
-  const list = rk ? CONFIG.tareas[rk] : all.filter(t => S.hist[t.id]);
-  const done = list.filter(t => S.hist[t.id]?.estado === "Completo").length;
+  const avance = rutaKey() && S.gradosAnio.length ? avancePorArea() : [];
+  const chips = avance.map(a => `<span class="area-chip ${a.total && a.completas === a.total ? "ok" : ""}">${esc(a.area)} <b>${a.completas}/${a.total}</b></span>`).join("");
+  const lista = historialAgrupado().reverse();
+  const MAX = 12;
   box.innerHTML = `<div class="history-head"><strong>Historial del colegio · ${esc(S.colegio)}</strong>
-    <span class="badge ${done === list.length && list.length ? "ok" : "neutral"}">${done} de ${list.length} tareas completas</span></div>
-    <div class="progress"><i style="width:${list.length ? done / list.length * 100 : 0}%"></i></div>`;
+      <span class="hint">Tareas ya aplicadas por área y grado. Una tarea completa en un área o grado sigue disponible para los demás.</span></div>
+    ${chips ? `<div class="area-chips">${chips}</div>` : ""}`;
   const ul = el("ul");
-  list.forEach(t => {
-    const h = S.hist[t.id];
-    const cls = !h ? "none" : h.estado === "Completo" ? "ok" : "warn";
-    const icon = !h ? "·" : h.estado === "Completo" ? "✔" : "!";
-    const when = !h ? "Sin iniciar" : `${h.estado === "Completo" ? "Completada" : h.estado === "Incompleto" ? "Incompleta" : "Pendiente"} · ${esc(fmtDate(h.fecha))}${h.sesion ? " · " + esc(h.sesion) : ""}`;
-    const li = el("li"); li.innerHTML = `<span class="ico ${cls}">${icon}</span><div><b>${esc(t.t.replace(/^•\s*/, ""))}</b><span class="when">${when}</span></div>`;
+  lista.slice(0, MAX).forEach(g => {
+    const cls = g.estado === "Completo" ? "ok" : "warn";
+    const li = el("li");
+    li.innerHTML = `<span class="ico ${cls}">${g.estado === "Completo" ? "✔" : "!"}</span><div><b>${esc(nombreTarea(g.id))}</b>
+      <span class="when">${esc(fmtDate(g.fecha) || "Sin fecha")} · ${esc(g.area || "Registro anterior sin área")}${g.grados.length && g.grados[0] ? " · " + esc(g.grados.join(", ")) : ""} · ${estadoTxt(g.estado)}</span></div>`;
     ul.append(li);
   });
   box.append(ul);
+  if (lista.length > MAX) box.append(el("p", { class:"hint" }, `Y ${lista.length - MAX} registro(s) más. El historial completo aparece en el PDF.`));
 }
 
 /* =====================================================================
    1. ÁREAS Y PARTICIPANTES
    ===================================================================== */
+function setGradosAnio(list){
+  S.gradosAnio = ordenGrados(list);
+  // los grados de cada área solo pueden ser grados del año
+  S.areas.forEach(a => { a.grados = a.grados.filter(g => S.gradosAnio.includes(g)); });
+}
+function renderGradosAnio(){
+  const box = $("#gradosAnio"); box.innerHTML = "";
+  CONFIG.grados.forEach(g => {
+    const w = el("label", { class:"grade" });
+    const c = el("input", { type:"checkbox", "aria-label":`Grado ${g} a intervenir en el año` }); c.checked = S.gradosAnio.includes(g);
+    c.addEventListener("change", () => {
+      setGradosAnio(c.checked ? [...S.gradosAnio, g] : S.gradosAnio.filter(x => x !== g));
+      onCombosChange(); renderAreas(); renderSessions(); refresh(); save();
+    });
+    w.append(c, el("span", {}, g)); box.append(w);
+  });
+}
 function renderAreas(){
   const box = $("#areas"); box.innerHTML = "";
   CONFIG.areas.forEach((name, i) => {
@@ -301,10 +368,11 @@ function renderAreas(){
     const chk = el("input", { type:"checkbox", class:"chk", id:`area${i}`, "aria-label":`Seleccionar ${name}` }); chk.checked = a.sel;
     const lbl = el("label", { for:`area${i}`, class:"name" }, name);
     const gr = el("div", { class:"grades" });
-    CONFIG.grados.forEach(g => {
+    if (!S.gradosAnio.length) gr.append(el("span", { class:"hint" }, "Seleccione primero los grados del año en el encabezado."));
+    S.gradosAnio.forEach(g => {
       const w = el("label", { class:"grade" });
       const c = el("input", { type:"checkbox", "aria-label":`${name} grado ${g}` }); c.checked = a.grados.includes(g); c.disabled = !a.sel;
-      c.addEventListener("change", () => { a.grados = c.checked ? [...a.grados, g] : a.grados.filter(x => x !== g); save(); });
+      c.addEventListener("change", () => { a.grados = c.checked ? [...a.grados, g] : a.grados.filter(x => x !== g); onCombosChange(); renderSessions(); refresh(); save(); });
       w.append(c, el("span", {}, g)); gr.append(w);
     });
     const dw = el("div", { class:"docentes" });
@@ -313,7 +381,7 @@ function renderAreas(){
     sel.value = a.docentes; sel.disabled = !a.sel;
     sel.addEventListener("change", () => { a.docentes = sel.value; refresh(); save(); });
     dw.append(sel);
-    chk.addEventListener("change", () => { a.sel = chk.checked; renderAreas(); refresh(); save(); });
+    chk.addEventListener("change", () => { a.sel = chk.checked; onCombosChange(); renderAreas(); renderSessions(); refresh(); save(); });
     row.append(chk, lbl, gr, dw); box.append(row);
   });
 }
@@ -345,8 +413,8 @@ function renderRoster(){
     }
     const tr = el("tr"); tr.append(el("td", {}, i + 1));
     const tdN = el("td"); const inN = el("input", { type:"text", autocomplete:"off", placeholder:"Nombre completo", "aria-label":`Nombre participante ${i + 1}` }); inN.value = p.nombre;
-    inN.addEventListener("input", () => { p.nombre = inN.value; save(); }); tdN.append(inN);
-    const mk = (opts, key, ph) => { const td = el("td"); const s = el("select", { "aria-label":`${ph} participante ${i + 1}` }); s.append(new Option(ph, "")); opts.forEach(o => s.append(new Option(o, o))); s.value = p[key]; s.addEventListener("change", () => { p[key] = s.value; if (key === "area") p.areaAuto = false; save(); }); td.append(s); return td; };
+    inN.addEventListener("input", () => { p.nombre = inN.value; syncPartSig(i); save(); }); tdN.append(inN);
+    const mk = (opts, key, ph) => { const td = el("td"); const s = el("select", { "aria-label":`${ph} participante ${i + 1}` }); s.append(new Option(ph, "")); opts.forEach(o => s.append(new Option(o, o))); s.value = p[key]; s.addEventListener("change", () => { p[key] = s.value; if (key === "area") p.areaAuto = false; syncPartSig(i); save(); }); td.append(s); return td; };
     tr.append(tdN, mk(CONFIG.cargos, "cargo", "Cargo"), mk(CONFIG.areasRegistro, "area", "Área / asignatura"));
     tb.append(tr);
   }
@@ -388,6 +456,7 @@ function renderSessions(){
     }
     const body = el("div", { class:"session-body" });
     if (!rk) body.append(el("div", { class:"blocked" }, "Seleccione primero la ruta metodológica aplicada en el encabezado."));
+    else if (!combos().length) body.append(el("div", { class:"blocked" }, "Seleccione en la parte 1 las áreas y los grados que se trabajan en esta sesión: así se sabe qué tareas ya se aplicaron y cuáles faltan."));
     else {
       const list = cont ? S.cont[i - 3].tareas.map(x => tareasRuta().find(t => t.id === x.id)).filter(Boolean)
                         : tareasRuta().filter(t => t.sesion === i);
@@ -408,8 +477,11 @@ function renderTask(t, sessionIdx){
   const moved = movedTo !== sessionIdx;              // la tarea pasó a una sesión de continuidad posterior
   const row = el("div", { class:"task" + (locked || moved ? " readonly" : "") });
   const p = el("p"); p.innerHTML = `<b>${esc(t.t)}</b> ${esc(t.d)}`;
-  const h = S.hist[t.id];
-  if (h && !locked) p.insertAdjacentHTML("beforeend", `<span class="prev badge warn">Registro anterior: ${h.estado === "Incompleto" ? "incompleta" : "pendiente"} · ${esc(fmtDate(h.fecha))}</span>`);
+  if (!locked){
+    const hechas = combosCon(t.id, "Completo"), incompletas = combosCon(t.id, "Incompleto");
+    if (hechas.length) p.insertAdjacentHTML("beforeend", `<span class="prev badge info">✔ Ya aplicada en: ${esc(fmtCombos(hechas))}. Falta en los demás grados/áreas seleccionados.</span>`);
+    if (incompletas.length) p.insertAdjacentHTML("beforeend", `<span class="prev badge warn">Registro anterior incompleto en: ${esc(fmtCombos(incompletas))} · ${esc(fmtDate(ultimaFecha(t.id, incompletas)))}</span>`);
+  }
   const c1 = el("div", { class:"col" }); const ch = el("input", { type:"checkbox", class:"chk" + (locked ? " locked" : ""), "aria-label":"Realizada" });
   ch.checked = locked || st.hecha; ch.disabled = locked || moved;
   c1.append(el("span", { class:"mini" }, "Realizada"), ch);
@@ -419,7 +491,7 @@ function renderTask(t, sessionIdx){
   c2.append(el("span", { class:"mini" }, "Estado"), sel);
   const seg = el("div", { class:"seg" });
   const paint = () => {
-    if (locked) seg.innerHTML = `<span class="badge lock">🔒 Completada · ${esc(fmtDate(h.fecha))}</span>`;
+    if (locked) seg.innerHTML = `<span class="badge lock" title="${esc(fmtCombos(combos()))}">🔒 Ya completada en las áreas y grados seleccionados · ${esc(fmtDate(ultimaFecha(t.id, combos())))}</span>`;
     else if (moved) seg.innerHTML = `<span class="badge move">↪ Continúa en Sesión ${movedTo + 1}</span>`;
     else seg.innerHTML = segBadge(st);
   };
@@ -457,13 +529,17 @@ function removeCont(){
    ===================================================================== */
 function refresh(){
   $("#rutaHint").textContent = S.ruta ? "" : "◂ Tiene mallas propias / No tiene mallas propias";
+  if (mostrarFaltantes) paintMissing();
+  renderPartSigs();
   $("#totalPart").textContent = totalParticipantes();
   renderRoster();
   renderHistory();
   const all = tareasRuta();
   const done = all.filter(isComplete).length;
   const pend = all.filter(t => !isComplete(t) && sessionActive(ownerOf(t)));
-  $("#progressTxt").textContent = all.length ? `${done} de ${all.length} tareas completas · ${pend.length} pendiente(s) en las sesiones trabajadas` : "—";
+  $("#progressTxt").textContent = all.length && combos().length
+    ? `${done} de ${all.length} tareas completas para ${fmtCombos(combos())} · ${pend.length} pendiente(s) en las sesiones trabajadas`
+    : all.length ? "Seleccione áreas y grados en la parte 1 para ver el avance." : "—";
   $("#progressBar").style.width = all.length ? (done / all.length * 100) + "%" : "0";
   $("#pendList").innerHTML = pend.length ? "<ul>" + pend.map(t => `<li>${esc(t.t.replace(/^•\s*/, ""))}</li>`).join("") + "</ul>" : '<span class="hint">Sin tareas pendientes.</span>';
   // continuidad
@@ -482,7 +558,42 @@ function refresh(){
   $("#sugBadge").innerHTML = allDone ? '<span class="badge ok">Opción extra habilitada: todas las tareas están completas</span>'
                                      : '<span class="badge neutral">Se habilita al completar todas las tareas</span>';
 }
-function renderAll(){ renderAreas(); renderSessions(); refresh(); }
+function renderAll(){ renderGradosAnio(); renderAreas(); renderSessions(); refresh(); }
+
+/* =====================================================================
+   CAMPOS OBLIGATORIOS
+   ===================================================================== */
+let mostrarFaltantes = false;
+function faltantes(){
+  const f = [];
+  const vacio = v => !String(v || "").trim();
+  if (vacio(S.colegio)) f.push({ txt:"Institución Educativa", sel:"#colegio" });
+  if (vacio(S.coach)) f.push({ txt:"Coach Académico", sel:"#coach" });
+  if (vacio(S.directivo)) f.push({ txt:"Directivo / Coordinador acompañante", sel:"#directivo" });
+  if (vacio(S.ruta)) f.push({ txt:"Ruta metodológica", sel:"#ruta" });
+  if (!S.gradosAnio.length) f.push({ txt:"Grados a intervenir en el año", sel:"#gradosAnio" });
+  if (vacio(S.fecha)) f.push({ txt:"Fecha", sel:"#fecha" });
+  if (vacio(S.duracion)) f.push({ txt:"Duración", sel:"#duracion" });
+  const sel = S.areas.map((a, i) => ({ a, i })).filter(x => x.a.sel);
+  if (!sel.length) f.push({ txt:"Al menos un área en la parte 1", sel:"#areas" });
+  sel.forEach(({ a, i }) => {
+    if (!a.grados.length) f.push({ txt:`Grados trabajados de ${CONFIG.areas[i]}`, sel:`[data-area="${i}"]` });
+    if (!a.docentes) f.push({ txt:`N.° de docentes de ${CONFIG.areas[i]}`, sel:`[data-area="${i}"]` });
+  });
+  let sesion = false; for (let i = 0; i < 3 + S.cont.length; i++) if (sessionActive(i)) sesion = true;
+  if (!sesion) f.push({ txt:"Al menos una sesión trabajada en la parte 2", sel:"#sessions" });
+  return f;
+}
+function paintMissing(){
+  document.querySelectorAll(".missing").forEach(n => n.classList.remove("missing"));
+  const f = faltantes();
+  f.forEach(x => { const n = document.querySelector(x.sel); if (n) n.classList.add("missing"); });
+  const box = $("#missingBox");
+  box.hidden = !f.length;
+  box.innerHTML = f.length ? `<b>Para generar y guardar el PDF complete:</b> ${f.map(x => esc(x.txt)).join(" · ")}` : "";
+  return f;
+}
+
 
 /* =====================================================================
    TEXTOS FIJOS
@@ -496,8 +607,8 @@ $("#btnCont").addEventListener("click", addCont);
    PANEL DE FIRMA — dedo, lápiz o mouse (Android, iPad, iPhone, PC)
    ===================================================================== */
 const pads = {};
-document.querySelectorAll("[data-pad]").forEach(wrap => {
-  const key = wrap.dataset.pad, cv = wrap.querySelector("canvas"), ctx = cv.getContext("2d");
+function createPad(wrap, key){
+  const cv = wrap.querySelector("canvas"), ctx = cv.getContext("2d");
   let drawing = false, cur = null;
   const strokes = S.firmas[key] || (S.firmas[key] = []);
   function size(){
@@ -520,7 +631,8 @@ document.querySelectorAll("[data-pad]").forEach(wrap => {
     });
     if (target === ctx){
       wrap.classList.toggle("signed", strokes.length > 0);
-      document.querySelector(`[data-pad-state="${key}"]`).textContent = strokes.length ? "✔ Firmado" : "";
+      const state = document.querySelector(`[data-pad-state="${key}"]`);
+      if (state) state.textContent = strokes.length ? "✔ Firmado" : "";
     }
   }
   const pt = e => { const r = cv.getBoundingClientRect(); return [ +((e.clientX - r.left) / r.width).toFixed(4), +((e.clientY - r.top) / r.height).toFixed(4), e.pressure && e.pointerType !== "mouse" ? +e.pressure.toFixed(2) : .5 ]; };
@@ -535,11 +647,54 @@ document.querySelectorAll("[data-pad]").forEach(wrap => {
   pads[key] = {
     clear(){ strokes.length = 0; draw(); save(); },
     empty: () => !strokes.length,
-    png(){ if (!strokes.length) return ""; const c = document.createElement("canvas"); c.width = 900; c.height = 300; const x = c.getContext("2d"); x.scale(2, 2); draw(x, 450, 150); return c.toDataURL("image/png"); },
+    /* imagen con la misma proporción del recuadro en pantalla (sin deformar la firma) */
+    png(){
+      if (!strokes.length) return "";
+      const ratio = cv.clientWidth && cv.clientHeight ? cv.clientHeight / cv.clientWidth : 1 / 3;
+      const W = 450, H = Math.max(60, Math.round(W * ratio));
+      const c = document.createElement("canvas"); c.width = W * 2; c.height = H * 2;
+      const x = c.getContext("2d"); x.scale(2, 2); draw(x, W, H); return c.toDataURL("image/png");
+    },
     reload(arr){ strokes.length = 0; (arr || []).forEach(s => strokes.push(s)); S.firmas[key] = strokes; draw(); }
   };
-});
-document.querySelectorAll("[data-clear]").forEach(b => b.addEventListener("click", () => pads[b.dataset.clear].clear()));
+}
+document.querySelectorAll("[data-pad]").forEach(wrap => createPad(wrap, wrap.dataset.pad));
+document.addEventListener("click", e => { const b = e.target.closest("[data-clear]"); if (b && pads[b.dataset.clear]) pads[b.dataset.clear].clear(); });
+
+/* ---- Firma de participantes: un espacio por cada docente registrado ---- */
+const nParticipantes = () => Math.min(totalParticipantes(), CONFIG.maxDocentes);
+function partInfo(i){
+  const p = S.participantes[i] || {};
+  return { nombre: norm(p.nombre), detalle: [p.cargo, p.area].filter(Boolean).join(" · ") };
+}
+function syncPartSig(i){
+  const info = partInfo(i);
+  const n = document.querySelector(`[data-part-name="${i}"]`); if (n) n.textContent = info.nombre || `Participante ${i + 1} (escriba el nombre en el registro)`;
+  const d = document.querySelector(`[data-part-detail="${i}"]`); if (d) d.textContent = info.detalle;
+}
+function renderPartSigs(){
+  const box = $("#partSigs"), n = nParticipantes();
+  if (box._n === n) return;                // solo se redibuja si cambia la cantidad
+  box._n = n; box.innerHTML = "";
+  Object.keys(pads).filter(k => /^p\d+$/.test(k)).forEach(k => delete pads[k]);
+  if (!n){ box.append(el("div", { class:"empty" }, "Las firmas aparecen al registrar participantes en la parte 1.")); return; }
+  for (let i = 0; i < n; i++){
+    const key = "p" + i;
+    const row = el("div", { class:"part-sig" });
+    const who = el("div", { class:"who" });
+    who.append(el("span", { class:"num" }, i + 1));
+    const txt = el("div");
+    txt.append(el("b", { "data-part-name":i }), el("span", { class:"hint", "data-part-detail":i }));
+    who.append(txt);
+    const wrap = el("div", { class:"pad-wrap small", "data-pad":key });
+    wrap.innerHTML = '<span class="x">✕</span><div class="guide"></div><div class="ph">Firme aquí</div><canvas></canvas>';
+    const act = el("div", { class:"pad-actions" });
+    act.append(el("span", { class:"hint", "data-pad-state":key }), el("button", { type:"button", "data-clear":key }, "Borrar"));
+    row.append(who, wrap, act); box.append(row);
+    createPad(wrap, key);
+    syncPartSig(i);
+  }
+}
 
 /* =====================================================================
    GUARDAR PROGRESO DEL COLEGIO
@@ -547,7 +702,7 @@ document.querySelectorAll("[data-clear]").forEach(b => b.addEventListener("click
 function progressPayload(){
   const tareas = [];
   tareasRuta().forEach(t => {
-    if (isLocked(t)) return;
+    if (isLocked(t)) return;                         // ya completa para todas las áreas y grados de esta sesión
     const o = ownerOf(t);
     if (!sessionActive(o)) return;
     const st = tState(t.id);
@@ -555,20 +710,23 @@ function progressPayload(){
     tareas.push({ id:t.id, estado, sesion: sessionName(o) });
   });
   const sesiones = []; for (let i = 0; i < 3 + S.cont.length; i++) if (sessionActive(i)) sesiones.push(sessionName(i));
+  const trabajo = CONFIG.areas.map((area, i) => ({ area, grados: ordenGrados(S.areas[i].grados), sel: S.areas[i].sel }))
+    .filter(a => a.sel && a.grados.length).map(({ area, grados }) => ({ area, grados }));
   return {
     colegio:S.colegio, ruta:S.ruta, resetAt:S.resetAt || "", fecha:S.fecha, duracion:S.duracion ? durLabel(+S.duracion) : "",
-    sesiones, areas: CONFIG.areas.filter((_, i) => S.areas[i].sel),
+    gradosAnio: S.gradosAnio, trabajo, sesiones, areas: trabajo.map(a => a.area),
     participantes: totalParticipantes(), sugerencia: !!S.sugerencia, tareas
   };
 }
 async function saveProgress(){
   if (!S.colegio || !S.ruta) return false;
   const p = progressPayload();
-  if (!p.tareas.length && !p.sesiones.length) return false;
+  if (!p.trabajo.length || (!p.tareas.length && !p.sesiones.length)) return false;
   try{
     const res = await API.call("guardar", p);
-    S.hist = res.tareas || S.hist;
-    S.resetAt = res.resetAt || S.resetAt;
+    if (res && Array.isArray(res.registros)) setRegistros(res.registros);
+    S.resetAt = (res && res.resetAt) || S.resetAt;
+    S.comboGuardado = comboSig();
     save(); return true;
   }catch(e){
     if (e.message !== "RESET_REQUIRED") throw e;
@@ -609,8 +767,9 @@ function renderAdminDashboard(data){
       `<button type="button" data-download-pdf="${esc(pdf.id)}">${esc(fmtDate(pdf.fecha))} · ${esc(pdf.nombre)}</button>`
     ).join("") : '<span class="hint">Aún no hay PDF archivados.</span>';
     return `<tr data-school="${esc(s.colegio)}">
-      <td><strong>${esc(s.colegio)}</strong><br><span class="hint">${esc(s.ruta || "Sin ruta registrada")}</span></td>
-      <td class="admin-progress">${s.total ? `${s.completas}/${s.total} completas<br><progress max="100" value="${pct}"></progress> ${pct}%` : "Sin avance registrado"}<br><span class="hint">Último cambio: ${esc(fmtDate(s.ultimoCambio)) || "—"}</span></td>
+      <td><strong>${esc(s.colegio)}</strong><br><span class="hint">${esc(s.ruta || "Sin ruta registrada")}</span><br><span class="hint">Grados del año: ${esc((s.gradosAnio || []).join(", ") || "—")}</span></td>
+      <td class="admin-progress">${s.total ? `${s.completas}/${s.total} tareas×grado completas<br><progress max="100" value="${pct}"></progress> ${pct}%
+        <div class="admin-areas">${(s.porArea || []).map(a => `<span>${esc(a.area)}: <b>${a.completas}/${a.total}</b></span>`).join("")}</div>` : "Sin avance registrado"}<br><span class="hint">Último cambio: ${esc(fmtDate(s.ultimoCambio)) || "—"}</span></td>
       <td><textarea aria-label="Seguimiento de ${esc(s.colegio)}" placeholder="Nota de seguimiento">${esc(s.seguimiento)}</textarea><br><span class="hint">Actualizado: ${esc(fmtDate(s.seguimientoActualizado)) || "—"}</span><br><button type="button" data-save-followup="${esc(s.colegio)}">Guardar nota</button></td>
       <td><div class="admin-pdfs">${pdfHTML}</div></td>
       <td><button type="button" class="admin-reset" data-reset-school="${esc(s.colegio)}">Reiniciar progreso</button></td>
@@ -770,10 +929,11 @@ function reportHTML(){
       <tr class="avoid"><td ${tdl}>Coach Académico Santillana:</td><td ${td}>${esc(S.coach)}</td></tr>
       <tr class="avoid"><td ${tdl}>Directivo / Coordinador acompañante:</td><td ${td}>${esc(S.directivo)}</td></tr>
       <tr class="avoid"><td ${tdl}>Ruta metodológica aplicada:</td><td ${td}>${esc(S.ruta)}</td></tr>
+      <tr class="avoid"><td ${tdl}>Grados a intervenir en el año escolar:</td><td ${td}>${esc(S.gradosAnio.join(", "))}</td></tr>
       <tr class="avoid"><td ${tdl}>Fechas y duración:</td><td ${td}>${esc(fmtDate(S.fecha))}${S.duracion ? " · " + esc(durLabel(+S.duracion)) : ""}</td></tr>
     </table>`;
   h += h2("1. Participación por Áreas Básicas y Seguimiento Directivo");
-  h += `<table style="width:100%;border-collapse:collapse"><tr class="avoid"><th ${th}>Área Básica</th><th ${th}>Grados trabajados</th><th ${th} style="width:70px">N.° Docentes</th></tr>`;
+  h += `<table style="width:100%;border-collapse:collapse"><tr class="avoid"><th ${th}>Área Básica</th><th ${th}>Grados trabajados en esta sesión</th><th ${th} style="width:70px">N.° Docentes</th></tr>`;
   CONFIG.areas.forEach((n, i) => { const a = S.areas[i]; if (!a.sel) return; const g = CONFIG.grados.filter(x => a.grados.includes(x)).join(", "); h += `<tr class="avoid"><td ${td}><b>${esc(n)}</b></td><td ${td}>${esc(g || "—")}</td><td ${td} style="text-align:center">${esc(a.docentes || "—")}</td></tr>`; });
   h += `<tr class="avoid"><td ${tdl} colspan="2" style="text-align:right">Total participantes</td><td ${td} style="text-align:center;font-weight:800">${totalParticipantes()}</td></tr></table>`;
   const n = Math.min(totalParticipantes(), CONFIG.maxDocentes);
@@ -783,7 +943,7 @@ function reportHTML(){
     h += "</table>";
   }
   h += h2("2. Actividades y Ajustes Realizados por Sesión");
-  if (rk) h += `<div style="font-weight:800;font-size:11px;margin-bottom:6px">${rk === "con" ? "Con mallas" : "Sin mallas"}</div>`;
+  if (rk) h += `<div style="font-weight:800;font-size:11px;margin-bottom:6px">${rk === "con" ? "Con mallas" : "Sin mallas"} · Áreas y grados de esta sesión: ${esc(fmtCombos(combos()))}</div>`;
   for (let i = 0; i < 3 + S.cont.length; i++){
     if (!sessionActive(i) || !rk) continue;
     const cont = i >= 3;
@@ -792,9 +952,10 @@ function reportHTML(){
     const list = cont ? S.cont[i - 3].tareas.map(x => all.find(t => t.id === x.id)).filter(Boolean) : all.filter(t => t.sesion === i);
     h += `<table style="width:100%;border-collapse:collapse;margin-bottom:8px"><tr class="avoid"><th ${th} colspan="2">${esc(title)}</th><th ${th} style="width:130px">Insumo: ${esc(insumo.replace("\n", " "))}</th></tr>`;
     list.forEach(t => {
-      const st = tState(t.id), o = ownerOf(t), hh = S.hist[t.id];
+      const st = tState(t.id), o = ownerOf(t);
       let estado;
-      if (isLocked(t)) estado = S.lockedAtLoad.includes(t.id) ? `🔒 Completada anteriormente (${esc(fmtDate(hh.fecha))})` : "✔ Completa";
+      if (st.hecha && st.estado === "Completo" && o === i) estado = "✔ Completa";
+      else if (isLocked(t)) estado = `🔒 Completada anteriormente (${esc(fmtDate(ultimaFecha(t.id, combos())))})`;
       else if (o !== i) estado = `↪ Continúa en Sesión ${o + 1}`;
       else estado = st.hecha ? (st.estado === "Completo" ? "✔ Completa" : st.estado === "Incompleto" ? "⏳ Incompleta" : "Realizada (sin estado)") : "⏳ No realizada";
       h += `<tr class="avoid"><td ${td} colspan="2"><b style="color:${C.pur}">${esc(t.t)}</b> ${esc(t.d)}</td><td ${td} style="font-weight:700;text-align:center;vertical-align:middle">${estado}</td></tr>`;
@@ -811,19 +972,46 @@ function reportHTML(){
       ${CONFIG.sugerencia.map((t, i) => `<div style="margin:3px 0;${i > 1 ? "padding-left:10px" : ""}">${esc(t)}</div>`).join("")}</div>`;
   }
   h += `<div class="avoid" style="margin-top:12px;border-left:3px solid ${C.pur};background:#FAF9FC;padding:8px 12px;font-size:10px;font-weight:700;color:#3D3A5C"><b style="color:${C.pur}">${esc(CONFIG.anotacionTitulo)}</b>${esc(CONFIG.anotacion)}</div>`;
-  const cargoDirectivo = S.firmaDirCargo === "Otro" ? S.firmaDirCargoOtro : S.firmaDirCargo;
-  const sig = (title, img, nombre, cargo) => `<td style="width:50%;padding:0 6px;vertical-align:top"><div style="border:1px solid ${C.line};border-radius:8px;overflow:hidden">
-      <div style="background:${C.navy};color:#fff;font-weight:700;font-size:10.5px;text-align:center;padding:6px">${title}</div>
-      <div style="height:92px;display:flex;align-items:flex-end;justify-content:center;padding:4px 10px 0">${img ? `<img src="${img}" style="max-height:88px;max-width:100%">` : ""}</div>
+
+  // 3. Historial del colegio: qué tareas se aplicaron, en qué fecha, área y grados
+  const hist = historialAgrupado();
+  h += h2("3. Historial de tareas aplicadas en el colegio");
+  if (hist.length){
+    h += `<table style="width:100%;border-collapse:collapse"><tr class="avoid"><th ${th} style="width:70px">Fecha</th><th ${th} style="width:110px">Área</th><th ${th} style="width:110px">Grados</th><th ${th}>Tarea</th><th ${th} style="width:80px">Estado</th></tr>`;
+    hist.forEach(g => { h += `<tr class="avoid"><td ${td}>${esc(fmtDate(g.fecha) || "—")}</td><td ${td}>${esc(g.area || "Registro anterior")}</td><td ${td}>${esc(g.grados.join(", ") || "—")}</td><td ${td}>${esc(nombreTarea(g.id))}</td><td ${td} style="font-weight:700">${estadoTxt(g.estado)}</td></tr>`; });
+    h += "</table>";
+  } else h += `<div style="font-size:10.5px;color:${C.mute}">Aún no hay tareas registradas para este colegio.</div>`;
+
+  // Firmas: coach + participantes
+  const coachImg = pads.coach.png();
+  h += `<div class="avoid" style="margin-top:16px;width:50%;border:1px solid ${C.line};border-radius:8px;overflow:hidden">
+      <div style="background:${C.navy};color:#fff;font-weight:700;font-size:10.5px;text-align:center;padding:6px">Firma Coach Académico Santillana</div>
+      <div style="height:80px;display:flex;align-items:flex-end;justify-content:center;padding:4px 10px 0">${coachImg ? `<img src="${coachImg}" style="max-height:76px;max-width:100%">` : ""}</div>
       <div style="margin:0 14px;border-top:1.5px dashed #C7B5DC"></div>
-      <div style="padding:6px 12px 8px;font-size:10.5px">Nombre: <b>${esc(nombre)}</b><br>Cargo: ${esc(cargo)}</div></div></td>`;
-  h += `<table class="avoid pdf-signatures" style="width:100%;border-collapse:collapse;margin-top:16px"><tr>
-    ${sig("Firma Coach Académico Santillana", pads.coach.png(), S.firmaCoachNombre, S.firmaCoachCargo)}
-    ${sig("Firma Coordinación Académica / Directivas", pads.dir.png(), S.firmaDirNombre, cargoDirectivo)}</tr></table></div>`;
+      <div style="padding:6px 12px 8px;font-size:10.5px">Nombre: <b>${esc(S.firmaCoachNombre)}</b><br>Cargo: ${esc(S.firmaCoachCargo)}</div></div>`;
+  const np = nParticipantes();
+  if (np){
+    h += `<div class="avoid" style="margin:14px 0 6px;font-weight:800;font-size:11.5px;color:${C.navy}">Firma de participantes</div>
+      <table style="width:100%;border-collapse:collapse"><tr class="avoid"><th ${th} style="width:30px">N.°</th><th ${th}>Nombre del participante</th><th ${th} style="width:150px">Cargo · Área</th><th ${th} style="width:200px">Firma</th></tr>`;
+    for (let i = 0; i < np; i++){
+      const info = partInfo(i), img = pads["p" + i] ? pads["p" + i].png() : "";
+      h += `<tr class="avoid"><td ${td} style="text-align:center;vertical-align:middle">${i + 1}</td><td ${td} style="vertical-align:middle"><b>${esc(info.nombre)}</b></td><td ${td} style="vertical-align:middle">${esc(info.detalle)}</td>
+        <td ${td} style="height:46px;text-align:center;vertical-align:middle">${img ? `<img src="${img}" style="max-height:44px;max-width:190px">` : ""}</td></tr>`;
+    }
+    h += "</table>";
+  }
+  h += "</div>";
   return h;
 }
 async function generarPDF(){
-  if (!S.colegio){ toast("Seleccione la Institución Educativa antes de generar el PDF."); $("#colegio")?.focus(); return; }
+  mostrarFaltantes = true;
+  const f = paintMissing();
+  if (f.length){
+    toast(`Faltan ${f.length} dato(s) obligatorio(s). Revise los campos marcados en rojo.`, 5000);
+    const first = document.querySelector(f[0].sel) || $("#missingBox");
+    first.scrollIntoView({ behavior:"smooth", block:"center" });
+    return;
+  }
   const btn = $("#btnPdf"); btn.disabled = true; const label = btn.querySelector("span").textContent; btn.querySelector("span").textContent = "Generando…";
   try{
     let saved = false;
@@ -854,7 +1042,7 @@ async function generarPDF(){
       const url = URL.createObjectURL(blob);
       const a = $("#pdfLink"); a.href = url; a.download = file; a.target = "_blank"; a.rel = "noopener";
       $("#pdfMsg").textContent = [
-        saved ? "El progreso del colegio quedó guardado." : "",
+        saved ? "El progreso del colegio quedó guardado por área y grado." : "No se guardó el progreso en la hoja.",
         archivado ? "El PDF se guardó en la carpeta privada del administrador." : avisoArchivo,
         "Toque el botón para abrir o descargar el reporte."
       ].filter(Boolean).join(" ");
@@ -880,8 +1068,10 @@ $("#btnReset").addEventListener("click", () => {
   store.del(DRAFT_KEY);
   S = blank();
   document.querySelectorAll("[data-k]").forEach(inp => inp.value = S[inp.dataset.k] ?? "");
-  pads.coach.reload([]); pads.dir.reload([]);
-  $("#roster")._n = -1;
+  pads.coach.reload([]); $("#partSigs")._n = -1;
+  mostrarFaltantes = false; $("#missingBox").hidden = true; document.querySelectorAll(".missing").forEach(n => n.classList.remove("missing"));
+  setRegistros([]);
+  $("#roster")._key = null;
   delete b.dataset.armed; b.querySelector("span").innerHTML = 'Limpiar<span class="txt-long"> formulario</span>';
   renderColegio(); renderAll(); toast("Formulario limpio. El historial de los colegios se conserva.");
 });
