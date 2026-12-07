@@ -66,6 +66,14 @@ Sigue [`GUIA_ACTANEXT_JUTEACH.md`](GUIA_ACTANEXT_JUTEACH.md). La URL `/exec` de 
 
 ---
 
+## Cómo se registra el progreso
+
+- El progreso se guarda por **colegio + área + grado + tarea** (hoja `Progreso`, columnas *Área* y *Grado*).
+- Una tarea completada en *Matemáticas 1°–5°* queda bloqueada solo para esos grados y esa área; sigue disponible para *Matemáticas 6°–9°* o para otra área.
+- La hoja `Perfil` guarda la ruta metodológica y los **grados a intervenir en el año** de cada colegio; la próxima vez que se elige el colegio se cargan solos.
+- El PDF incluye la sección **3. Historial de tareas aplicadas en el colegio** (fecha, área, grados, tarea y estado) y la **firma de cada participante**.
+- Los registros de la versión anterior (sin área) se muestran como «Registro anterior sin área» y no bloquean tareas.
+
 ## Mantenimiento
 
 | Quiero cambiar… | Dónde | ¿Qué hago después? |
