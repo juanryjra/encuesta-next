@@ -261,6 +261,7 @@ async function renderColegio(){
   const box = $("#colegioBox"); box.innerHTML = "";
   let list = [];
   try{ list = await API.call("colegios"); }catch(e){ toast(e.message); if (e.cancel) return; }
+  if (API.isOnline()){ await cargarCatalogo(false); renderSessions(); refresh(); }
   API.paintConn();
   let ctrl;
   if (API.isOnline()){
@@ -623,8 +624,44 @@ function paintMissing(){
 /* =====================================================================
    TEXTOS FIJOS
    ===================================================================== */
-$("#sugText").innerHTML = CONFIG.sugerencia.map((t, i) => `<p class="${i > 1 ? "item" : ""}">${esc(t)}</p>`).join("");
-$("#anotacion").innerHTML = `<b>${esc(CONFIG.anotacionTitulo)}</b>${esc(CONFIG.anotacion)}`;
+function renderTextosFijos(){
+  $("#sugText").innerHTML = CONFIG.sugerencia.map((t, i) => `<p class="${i > 1 ? "item" : ""}">${esc(t)}</p>`).join("");
+  $("#anotacion").innerHTML = `<b>${esc(CONFIG.anotacionTitulo)}</b>${esc(CONFIG.anotacion)}`;
+}
+renderTextosFijos();
+
+/* ---- Textos editables desde las hojas "Tareas" y "Textos" de la hoja de cálculo ----
+   Si una celda está vacía se conserva el texto que trae el código. */
+function aplicarCatalogo(c){
+  if (!c) return;
+  (c.tareas || []).forEach(x => {
+    const t = todasTareas.find(t => t.id === x.id); if (!t) return;
+    if (x.titulo) t.t = x.titulo;
+    if (x.descripcion) t.d = x.descripcion;
+    if (x.sesion) t.sesion = x.sesion - 1;
+    if (x.corto) NOMBRES_TAREA[x.id] = x.corto;
+  });
+  const T = c.textos || {};
+  CONFIG.sesiones.forEach((ses, i) => {
+    if (T[`sesion${i + 1}_titulo`]) ses.titulo = T[`sesion${i + 1}_titulo`];
+    if (T[`sesion${i + 1}_insumo`]) ses.insumo = T[`sesion${i + 1}_insumo`];
+  });
+  if (T.continuidad_titulo) CONFIG.continuidad.titulo = T.continuidad_titulo;
+  if (T.continuidad_insumo) CONFIG.continuidad.insumo = T.continuidad_insumo;
+  const claves = Object.keys(T).filter(k => /^sugerencia_\d+$/.test(k)).sort((a, b) => +a.split("_")[1] - +b.split("_")[1]);
+  if (claves.length){ const sug = claves.map(k => T[k]).filter(Boolean); if (sug.length) CONFIG.sugerencia = sug; }
+  if (T.anotacion_titulo) CONFIG.anotacionTitulo = T.anotacion_titulo.trim() + " ";
+  if (T.anotacion) CONFIG.anotacion = T.anotacion;
+  renderTextosFijos();
+}
+let catalogoCargado = false;
+async function cargarCatalogo(admin){
+  if (catalogoCargado) return;
+  try{
+    aplicarCatalogo(admin ? await API.callAdmin("catalogo", {}, getAdminKey()) : await API.call("catalogo"));
+    catalogoCargado = true;
+  }catch(e){ /* sin la hoja se usan los textos del código */ }
+}
 $("#sugSel").addEventListener("change", e => { S.sugerencia = e.target.checked; save(); });
 $("#btnCont").addEventListener("click", addCont);
 
@@ -1007,6 +1044,7 @@ async function openHojaVida(colegio){
   $("#schoolContent").innerHTML = '<span class="hint">Cargando la hoja de vida…</span>';
   m.classList.add("show"); m.querySelector(".box").scrollTop = 0;
   try{
+    await cargarCatalogo(true);
     HV = await API.callAdmin("adminColegio", { colegio }, getAdminKey());
     HV.gradosAnio = HV.gradosAnio || [];
     $("#schoolContent").innerHTML = hvHTML(HV);
