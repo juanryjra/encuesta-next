@@ -98,7 +98,7 @@ function doPost(e) {
 /** Valida la clave y enruta las acciones permitidas del API. */
 function api(action, key, data) {
   try {
-    const accionesAdmin = ['adminDashboard', 'guardarSeguimiento', 'descargarPdf', 'reiniciarProgresoColegio'];
+    const accionesAdmin = ['adminDashboard', 'adminColegio', 'guardarSeguimiento', 'descargarPdf', 'reiniciarProgresoColegio'];
     const auth = accionesAdmin.indexOf(action) >= 0 ? verificarClaveAdministrador_(key) : verificarClave_(key);
     if (auth !== true) return { error: auth };
     switch (action) {
@@ -107,6 +107,7 @@ function api(action, key, data) {
       case 'guardar':  return { data: guardar_(data || {}) };
       case 'guardarPdf': return { data: guardarPdf_(data || {}) };
       case 'adminDashboard': return { data: obtenerTableroAdministrador_() };
+      case 'adminColegio': return { data: hojaDeVidaColegio_(data || {}) };
       case 'guardarSeguimiento': return { data: guardarSeguimiento_(data || {}) };
       case 'descargarPdf': return { data: descargarPdf_(data || {}) };
       case 'reiniciarProgresoColegio': return { data: reiniciarProgresoColegio_(data || {}) };
@@ -449,6 +450,49 @@ function obtenerTableroAdministrador_() {
     fecha: fechaHora_(r[0]), colegio: String(r[1]), ruta: String(r[2]), fechaSesion: aFecha_(r[3]), nombre: String(r[4]), id: String(r[5])
   })) : [];
   return { colegios, pdfs };
+}
+
+/**
+ * Hoja de vida de un colegio para el administrador: perfil, avance por área/grado/tarea,
+ * actas registradas (Reportes), cambios (Historial), PDF archivados y nota de seguimiento.
+ */
+function hojaDeVidaColegio_(d) {
+  const colegio = colegioValido_(d.colegio);
+  const mismo = v => String(v || '').trim().replace(/\s+/g, ' ').toLowerCase() === colegio.toLowerCase();
+  const leer = (nombre, cols) => {
+    const sh = hoja_(nombre, cols);
+    const n = sh.getLastRow() - 1;
+    return n > 0 ? sh.getRange(2, 1, n, cols.length).getValues() : [];
+  };
+  // Municipio desde la hoja Colegios (A N.° | B Colegio | C Municipio | D Activo)
+  const shC = hoja_(HOJAS.COLEGIOS);
+  const nC = shC.getLastRow() - 1;
+  const filaC = nC > 0 ? shC.getRange(2, 1, nC, 4).getValues().find(r => mismo(r[1])) : null;
+
+  const prog = obtenerProgreso_({ colegio });
+  const reportes = leer(HOJAS.REPORTES, COL_REPORTES).filter(r => mismo(r[1])).map(r => ({
+    registrado: fechaHora_(r[0]), fecha: aFecha_(r[2]), duracion: String(r[3] || ''), ruta: String(r[4] || ''),
+    sesiones: String(r[5] || ''), areas: String(r[6] || ''), participantes: Number(r[7]) || 0,
+    completas: String(r[8] || ''), sugerencia: String(r[10] || '')
+  }));
+  const historial = leer(HOJAS.HISTORIAL, COL_HISTORIAL).filter(r => mismo(r[1])).slice(-200).map(r => ({
+    registrado: fechaHora_(r[0]), id: String(r[3]), tarea: String(r[4]), anterior: String(r[5]), nuevo: String(r[6]),
+    sesion: String(r[7]), fecha: aFecha_(r[8]), area: String(r[9] || ''), grados: String(r[10] || '')
+  }));
+  const pdfs = leer(HOJAS.PDFS, COL_PDFS).filter(r => mismo(r[1])).reverse().map(r => ({
+    fecha: fechaHora_(r[0]), fechaSesion: aFecha_(r[3]), nombre: String(r[4]), id: String(r[5])
+  }));
+  const seg = leer(HOJAS.SEGUIMIENTO, COL_SEGUIMIENTO).find(r => mismo(r[0]));
+  return {
+    colegio,
+    municipio: filaC ? String(filaC[2] || '') : '',
+    ruta: prog.ruta,
+    gradosAnio: prog.gradosAnio,
+    registros: prog.registros,
+    reportes, historial, pdfs,
+    seguimiento: seg ? String(seg[1] || '') : '',
+    seguimientoActualizado: seg ? fechaHora_(seg[2]) : ''
+  };
 }
 
 function guardarSeguimiento_(d) {
